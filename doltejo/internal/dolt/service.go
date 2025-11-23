@@ -8,7 +8,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -533,7 +532,7 @@ func (s *Service) containsDangerousOperations(query string) bool {
 // getWorkingAreaState returns a hash of the current working area state
 func (s *Service) getWorkingAreaState(dbPath string) (string, error) {
 	// Get dolt status to see what's in the working area
-	cmd := exec.Command("dolt", "status", "--porcelain")
+	cmd := exec.Command("dolt", "status")
 	cmd.Dir = dbPath
 
 	output, err := cmd.CombinedOutput()
@@ -638,7 +637,7 @@ func (s *Service) getLastCommit(dbPath string) (string, error) {
 }
 
 func (s *Service) getStatus(dbPath string) (string, error) {
-	cmd := exec.Command("dolt", "status", "--porcelain")
+	cmd := exec.Command("dolt", "status")
 	cmd.Dir = dbPath
 	output, err := cmd.Output()
 	if err != nil {
