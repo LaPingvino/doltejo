@@ -1,0 +1,6 @@
+[submodule "reference/dolt-workbench"]
+	path = reference/dolt-workbench
+	url = https://github.com/dolthub/dolt-workbench
+[submodule "reference/forgejo"]
+	path = reference/forgejo
+	url = https://codeberg.org/forgejo/forgejo

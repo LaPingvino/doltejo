@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <title>{{.title}}</title>
+        <link
+            href="https://cdn.jsdelivr.net/npm/tailwindcss@2.2.19/dist/tailwind.min.css"
+            rel="stylesheet"
+        />
+        <link
+            href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css"
+            rel="stylesheet"
+        />
+        <style>
+            .doltejo-gradient {
+                background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            }
+            .doltejo-card {
+                background: rgba(255, 255, 255, 0.95);
+                backdrop-filter: blur(10px);
+                border: 1px solid rgba(255, 255, 255, 0.2);
+            }
+        </style>
+    </head>
+    <body class="bg-gray-50 font-sans">
+        <div
+            class="min-h-screen doltejo-gradient flex items-center justify-center"
+        >
+            <div class="container mx-auto px-4">
+                <div class="text-center text-white mb-12">
+                    <div class="mb-8">
+                        <i class="fas fa-database text-6xl mb-4 opacity-90"></i>
+                        <h1 class="text-5xl font-bold mb-4">Doltejo</h1>
+                        <p class="text-xl opacity-90">
+                            Database Collaboration Platform
+                        </p>
+                    </div>
+                    <p class="text-lg max-w-2xl mx-auto mb-8 opacity-80">
+                        Collaborate on databases like you do with code. Version
+                        control, pull requests, and team management for your
+                        data, powered by Dolt.
+                    </p>
+                </div>
+
+                <div class="max-w-4xl mx-auto">
+                    <div class="grid md:grid-cols-3 gap-8 mb-12">
+                        <div class="doltejo-card rounded-lg p-6 text-center">
+                            <i
+                                class="fas fa-code-branch text-3xl text-blue-600 mb-4"
+                            ></i>
+                            <h3 class="text-lg font-semibold mb-2">
+                                Version Control for Data
+                            </h3>
+                            <p class="text-gray-600 text-sm">
+                                Track every change to your database with full
+                                commit history and branching.
+                            </p>
+                        </div>
+                        <div class="doltejo-card rounded-lg p-6 text-center">
+                            <i
+                                class="fas fa-users text-3xl text-green-600 mb-4"
+                            ></i>
+                            <h3 class="text-lg font-semibold mb-2">
+                                Team Collaboration
+                            </h3>
+                            <p class="text-gray-600 text-sm">
+                                Review database changes, discuss schema
+                                modifications, and collaborate seamlessly.
+                            </p>
+                        </div>
+                        <div class="doltejo-card rounded-lg p-6 text-center">
+                            <i
+                                class="fas fa-search text-3xl text-purple-600 mb-4"
+                            ></i>
+                            <h3 class="text-lg font-semibold mb-2">
+                                SQL Interface
+                            </h3>
+                            <p class="text-gray-600 text-sm">
+                                Query your data with a powerful SQL interface
+                                and visualize results.
+                            </p>
+                        </div>
+                    </div>
+
+                    <div class="text-center">
+                        <div class="doltejo-card rounded-lg p-8 inline-block">
+                            <h2 class="text-2xl font-bold text-gray-800 mb-6">
+                                Get Started
+                            </h2>
+                            <div class="space-y-4">
+                                <a
+                                    href="/register"
+                                    class="inline-block bg-blue-600 hover:bg-blue-700 text-white font-semibold py-3 px-8 rounded-lg transition duration-300 mr-4"
+                                >
+                                    <i class="fas fa-user-plus mr-2"></i>Create
+                                    Account
+                                </a>
+                                <a
+                                    href="/login"
+                                    class="inline-block bg-gray-600 hover:bg-gray-700 text-white font-semibold py-3 px-8 rounded-lg transition duration-300"
+                                >
+                                    <i class="fas fa-sign-in-alt mr-2"></i>Sign
+                                    In
+                                </a>
+                            </div>
+                            <p class="text-gray-600 text-sm mt-4">
+                                Already have an account? Sign in to access your
+                                databases.
+                            </p>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="text-center mt-16">
+                    <div class="text-white opacity-70">
+                        <p class="mb-2">
+                            <i class="fas fa-heart mr-1"></i>
+                            Built with
+                            <a
+                                href="https://www.dolthub.com/"
+                                target="_blank"
+                                class="underline hover:no-underline"
+                                >Dolt</a
+                            >
+                        </p>
+                        <p class="text-sm">
+                            Open source database collaboration platform
+                        </p>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <script
+            src="https://unpkg.com/alpinejs@3.x.x/dist/cdn.min.js"
+            defer
+        ></script>
+        <script>
+            // Simple notification system
+            function showNotification(message, type = "info") {
+                const notification = document.createElement("div");
+                notification.className = `fixed top-4 right-4 p-4 rounded-lg shadow-lg z-50 ${
+                    type === "error"
+                        ? "bg-red-500"
+                        : type === "success"
+                          ? "bg-green-500"
+                          : "bg-blue-500"
+                } text-white`;
+                notification.textContent = message;
+
+                document.body.appendChild(notification);
+
+                setTimeout(() => {
+                    notification.remove();
+                }, 5000);
+            }
+
+            // API helper
+            async function apiCall(url, options = {}) {
+                const token = document.cookie
+                    .split("; ")
+                    .find((row) => row.startsWith("auth_token="))
+                    ?.split("=")[1];
+
+                const headers = {
+                    "Content-Type": "application/json",
+                    ...options.headers,
+                };
+
+                if (token) {
+                    headers["Authorization"] = `Bearer ${token}`;
+                }
+
+                try {
+                    const response = await fetch(url, {
+                        ...options,
+                        headers,
+                    });
+
+                    if (!response.ok) {
+                        throw new Error(
+                            `HTTP error! status: ${response.status}`,
+                        );
+                    }
+
+                    return await response.json();
+                } catch (error) {
+                    console.error("API call failed:", error);
+                    throw error;
+                }
+            }
+        </script>
+    </body>
+</html>

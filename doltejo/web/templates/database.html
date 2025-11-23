@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{.title}}</title>
+    <link href="https://cdn.jsdelivr.net/npm/tailwindcss@2.2.19/dist/tailwind.min.css" rel="stylesheet">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <style>
+        .doltejo-gradient {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        }
+        .tab-active {
+            border-bottom: 2px solid #667eea;
+            color: #667eea;
+        }
+    </style>
+</head>
+<body class="bg-gray-50 font-sans">
+    <!-- Header -->
+    <nav class="bg-white shadow-sm border-b">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="flex justify-between h-16">
+                <div class="flex items-center space-x-4">
+                    <a href="/" class="flex items-center text-blue-600 hover:text-blue-700">
+                        <i class="fas fa-database text-xl mr-2"></i>
+                        Doltejo
+                    </a>
+                    <span class="text-gray-300">/</span>
+                    <h1 class="text-xl font-semibold text-gray-900">{{.database.name}}</h1>
+                </div>
+                <div class="flex items-center space-x-4">
+                    <button class="bg-green-600 hover:bg-green-700 text-white px-3 py-1 rounded-md text-sm">
+                        <i class="fas fa-download mr-1"></i>Clone
+                    </button>
+                </div>
+            </div>
+        </div>
+    </nav>
+
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
+        <!-- Database Info -->
+        <div class="bg-white rounded-lg shadow-sm mb-6 p-6">
+            <div class="flex items-center justify-between">
+                <div>
+                    <h2 class="text-2xl font-bold text-gray-900">{{.database.name}}</h2>
+                    <p class="text-gray-600 mt-1">{{.database.description}}</p>
+                </div>
+                <div class="text-right">
+                    <div class="text-sm text-gray-500">
+                        <div></div><i class="fas fa-table mr-1"></i>{{len .tables}} tables</div>
+                        <div><i class="fas fa-code-branch mr-1"></i>{{len .commits}} commits</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Tabs -->
+        <div class="bg-white rounded-lg shadow-sm" x-data="{ activeTab: 'tables' }">
+            <div class="border-b border-gray-200">
+                <nav class="flex space-x-8 px-6" aria-label="Tabs">
+                    <button @click="activeTab = 'tables'"
+                            :class="activeTab === 'tables' ? 'tab-active' : 'text-gray-500 hover:text-gray-700'"
+                            class="py-4 px-1 font-medium text-sm">
+                        <i class="fas fa-table mr-1"></i>Tables
+                    </button>
+                    <button @click="activeTab = 'commits'"
+                            :class="activeTab === 'commits' ? 'tab-active' : 'text-gray-500 hover:text-gray-700'"
+                            class="py-4 px-1 font-medium text-sm">
+                        <i class="fas fa-code-branch mr-1"></i>Commits
+                    </button>
+                </nav>
+            </div>
+
+            <!-- Tables Tab -->
+            <div x-show="activeTab === 'tables'" class="p-6">
+                {{if .tables}}
+                    <div class="grid gap-4">
+                        {{range .tables}}
+                        <div class="border border-gray-200 rounded-lg p-4 hover:shadow-md transition-shadow">
+                            <div class="flex items-center justify-between">
+                                <div>
+                                    <h3 class="font-medium text-gray-900">
+                                        <a href="/databases/{{$.database.name}}/tables/{{.Name}}"
+                                           class="text-blue-600 hover:text-blue-700">
+                                            <i class="fas fa-table mr-2"></i>{{.Name}}
+                                        </a>
+                                    </h3>
+                                    <p class="text-sm text-gray-500 mt-1">{{.RowCount}} rows</p>
+                                </div>
+                                <div class="flex items-center space-x-2">
+                                    <span class="text-xs text-gray-400">{{.Schema}}</span>
+                                    <a href="/databases/{{$.database.name}}/tables/{{.Name}}"
+                                       class="text-blue-600 hover:text-blue-700">
+                                        <i class="fas fa-eye"></i>
+                                    </a>
+                                </div>
+                            </div>
+                        </div>
+                        {{end}}
+                    </div>
+                {{else}}
+                    <div class="text-center py-8">
+                        <i class="fas fa-table text-gray-400 text-4xl mb-4"></i>
+                        <h3 class="text-lg font-medium text-gray-900 mb-2">No tables yet</h3>
+                        <p class="text-gray-500">Create some tables to get started with your database.</p>
+                    </div>
+                {{end}}
+            </div>
+
+            <!-- Commits Tab -->
+            <div x-show="activeTab === 'commits'" class="p-6">
+                {{if .commits}}
+                    <div class="space-y-4">
+                        {{range .commits}}
+                        <div class="border-l-4 border-blue-500 pl-4 py-2">
+                            <div class="flex items-center justify-between">
+                                <div>
+                                    <p class="font-medium text-gray-900">{{.Message}}</p>
+                                    <p class="text-sm text-gray-500">
+                                        <i class="fas fa-user mr-1"></i>{{.Author}}
+                                        <span class="mx-2">•</span>
+                                        <i class="fas fa-calendar mr-1"></i>{{.Date}}
+                                    </p>
+                                </div>
+                                <div class="text-sm text-gray-400 font-mono">
+                                    {{.Hash}}
+                                </div>
+                            </div>
+                        </div>
+                        {{end}}
+                    </div>
+                {{else}}
+                    <div class="text-center py-8">
+                        <i class="fas fa-code-branch text-gray-400 text-4xl mb-4"></i>
+                        <h3 class="text-lg font-medium text-gray-900 mb-2">No commits yet</h3>
+                        <p class="text-gray-500">Make your first commit to start tracking changes.</p>
+                    </div>
+                {{end}}
+            </div>
+        </div>
+
+        <!-- Quick Actions -->
+        <div class="mt-6 bg-white rounded-lg shadow-sm p-6">
+            <h3 class="text-lg font-medium text-gray-900 mb-4">Quick Actions</h3>
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <a href="/databases/{{.database.name}}/sql" class="flex items-center p-3 border border-gray-200 rounded-lg hover:shadow-md transition-shadow">
+                    <i class="fas fa-terminal text-blue-600 mr-3"></i>
+                    <div class="text-left">
+                        <p class="font-medium">SQL Query</p>
+                        <p class="text-sm text-gray-500">Run custom queries</p>
+                    </div>
+                </a>
+                <button class="flex items-center p-3 border border-gray-200 rounded-lg hover:shadow-md transition-shadow">
+                    <i class="fas fa-download text-green-600 mr-3"></i>
+                    <div class="text-left">
+                        <p class="font-medium">Clone Database</p>
+                        <p class="text-sm text-gray-500">Get local copy</p>
+                    </div>
+                </button>
+                <button class="flex items-center p-3 border border-gray-200 rounded-lg hover:shadow-md transition-shadow">
+                    <i class="fas fa-history text-purple-600 mr-3"></i>
+                    <div class="text-left">
+                        <p class="font-medium">View History</p>
+                        <p class="text-sm text-gray-500">See all changes</p>
+                    </div>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://unpkg.com/alpinejs@3.x.x/dist/cdn.min.js" defer></script>
+    <script>
+        // Clone functionality
+        function copyToClipboard(text) {
+            navigator.clipboard.writeText(text).then(function() {
+                showNotification('Copied to clipboard!', 'success');
+            });
+        }
+
+        // Simple notification
+        function showNotification(message, type = 'info') {
+            const notification = document.createElement('div');
+            notification.className = `fixed top-4 right-4 p-4 rounded-lg shadow-lg z-50 ${
+                type === 'error' ? 'bg-red-500' :
+                type === 'success' ? 'bg-green-500' :
+                'bg-blue-500'
+            } text-white`;
+            notification.textContent = message;
+
+            document.body.appendChild(notification);
+
+            setTimeout(() => {
+                notification.remove();
+            }, 3000);
+        }
+    </script>
+</body>
+</html>

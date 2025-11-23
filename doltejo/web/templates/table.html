@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{.title}}</title>
+    <link href="https://cdn.jsdelivr.net/npm/tailwindcss@2.2.19/dist/tailwind.min.css" rel="stylesheet">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <style>
+        .table-scroll {
+            overflow-x: auto;
+        }
+    </style>
+</head>
+<body class="bg-gray-50 font-sans">
+    <!-- Header -->
+    <nav class="bg-white shadow-sm border-b">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="flex justify-between h-16">
+                <div class="flex items-center space-x-4">
+                    <a href="/" class="flex items-center text-blue-600 hover:text-blue-700">
+                        <i class="fas fa-database text-xl mr-2"></i>
+                        Doltejo
+                    </a>
+                    <span class="text-gray-300">/</span>
+                    <a href="/databases/{{.database}}" class="text-blue-600 hover:text-blue-700">
+                        {{.database}}
+                    </a>
+                    <span class="text-gray-300">/</span>
+                    <h1 class="text-xl font-semibold text-gray-900">{{.table}}</h1>
+                </div>
+                <div class="flex items-center space-x-4">
+                    <button class="bg-blue-600 hover:bg-blue-700 text-white px-3 py-1 rounded-md text-sm">
+                        <i class="fas fa-download mr-1"></i>Export CSV
+                    </button>
+                </div>
+            </div>
+        </div>
+    </nav>
+
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
+        <!-- Table Info -->
+        <div class="bg-white rounded-lg shadow-sm mb-6 p-6">
+            <div class="flex items-center justify-between">
+                <div>
+                    <h2 class="text-2xl font-bold text-gray-900">
+                        <i class="fas fa-table mr-2"></i>{{.table}}
+                    </h2>
+                    <p class="text-gray-600 mt-1">Table in {{.database}} database</p>
+                </div>
+                <div class="text-right">
+                    <div class="text-sm text-gray-500">
+                        {{if .data}}
+                            <div></div><i class="fas fa-list-ol mr-1"></i>{{len .data}} rows displayed</div>
+                        {{else}}
+                            <div><i class="fas fa-list-ol mr-1"></i>No data</div>
+                        {{end}}
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Table Data -->
+        <div class="bg-white rounded-lg shadow-sm">
+            <div class="px-6 py-4 border-b border-gray-200">
+                <h3 class="text-lg font-medium text-gray-900">Data</h3>
+            </div>
+
+            {{if .data}}
+                <div class="table-scroll">
+                    <table class="min-w-full divide-y divide-gray-200">
+                        <thead class="bg-gray-50">
+                            <tr>
+                                {{range $key, $value := index .data 0}}
+                                <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                                    {{$key}}
+                                </th>
+                                {{end}}
+                            </tr>
+                        </thead>
+                        <tbody class="bg-white divide-y divide-gray-200">
+                            {{range .data}}
+                            <tr class="hover:bg-gray-50">
+                                {{range $key, $value := .}}
+                                <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
+                                    {{if $value}}{{$value}}{{else}}<span class="text-gray-400">NULL</span>{{end}}
+                                </td>
+                                {{end}}
+                            </tr>
+                            {{end}}
+                        </tbody>
+                    </table>
+                </div>
+            {{else}}
+                <div class="text-center py-12">
+                    <i class="fas fa-table text-gray-400 text-4xl mb-4"></i>
+                    <h3 class="text-lg font-medium text-gray-900 mb-2">No data found</h3>
+                    <p class="text-gray-500">This table appears to be empty or there was an error loading the data.</p>
+                </div>
+            {{end}}
+        </div>
+
+        <!-- Actions -->
+        <div class="mt-6 bg-white rounded-lg shadow-sm p-6">
+            <h3 class="text-lg font-medium text-gray-900 mb-4">Table Actions</h3>
+            <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+                <button class="flex items-center p-3 border border-gray-200 rounded-lg hover:shadow-md transition-shadow">
+                    <i class="fas fa-search text-blue-600 mr-3"></i>
+                    <div class="text-left">
+                        <p class="font-medium">Query Table</p>
+                        <p class="text-sm text-gray-500">Run SQL queries</p>
+                    </div>
+                </button>
+                <button class="flex items-center p-3 border border-gray-200 rounded-lg hover:shadow-md transition-shadow">
+                    <i class="fas fa-download text-green-600 mr-3"></i>
+                    <div class="text-left">
+                        <p class="font-medium">Export Data</p>
+                        <p class="text-sm text-gray-500">Download as CSV</p>
+                    </div>
+                </button>
+                <button class="flex items-center p-3 border border-gray-200 rounded-lg hover:shadow-md transition-shadow">
+                    <i class="fas fa-code text-purple-600 mr-3"></i>
+                    <div class="text-left">
+                        <p class="font-medium">Table Schema</p>
+                        <p class="text-sm text-gray-500">View structure</p>
+                    </div>
+                </button>
+                <button class="flex items-center p-3 border border-gray-200 rounded-lg hover:shadow-md transition-shadow">
+                    <i class="fas fa-history text-orange-600 mr-3"></i>
+                    <div class="text-left">
+                        <p class="font-medium">Table History</p>
+                        <p class="text-sm text-gray-500">See changes</p>
+                    </div>
+                </button>
+            </div>
+        </div>
+
+        <!-- Navigation -->
+        <div class="mt-6 flex justify-between">
+            <a href="/databases/{{.database}}" class="inline-flex items-center px-4 py-2 border border-gray-300 rounded-md shadow-sm text-sm font-medium text-gray-700 bg-white hover:bg-gray-50">
+                <i class="fas fa-arrow-left mr-2"></i>
+                Back to {{.database}}
+            </a>
+
+            {{if .data}}
+            <div class="text-sm text-gray-500 flex items-center">
+                Showing first 100 rows • <a href="#" class="text-blue-600 hover:text-blue-700 ml-1">Load more</a>
+            </div>
+            {{end}}
+        </div>
+    </div>
+
+    <script src="https://unpkg.com/alpinejs@3.x.x/dist/cdn.min.js" defer></script>
+    <script>
+        // Simple notification system
+        function showNotification(message, type = 'info') {
+            const notification = document.createElement('div');
+            notification.className = `fixed top-4 right-4 p-4 rounded-lg shadow-lg z-50 ${
+                type === 'error' ? 'bg-red-500' :
+                type === 'success' ? 'bg-green-500' :
+                'bg-blue-500'
+            } text-white`;
+            notification.textContent = message;
+
+            document.body.appendChild(notification);
+
+            setTimeout(() => {
+                notification.remove();
+            }, 3000);
+        }
+    </script>
+</body>
+</html>

@@ -1,0 +1,406 @@
+{{define "content"}}
+<div class="min-h-screen bg-gray-50">
+    <!-- Navigation Header -->
+    <nav class="bg-white shadow-sm border-b">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="flex justify-between h-16">
+                <div class="flex items-center space-x-4">
+                    <a
+                        href="/dashboard"
+                        class="flex items-center text-blue-600 hover:text-blue-700"
+                    >
+                        <i class="fas fa-home mr-2"></i>
+                    </a>
+                    <span class="text-gray-300">/</span>
+                    <a
+                        href="/databases/{{.database}}"
+                        class="text-blue-600 hover:text-blue-700"
+                        >{{.database}}</a
+                    >
+                    <span class="text-gray-300">/</span>
+                    <h1 class="text-xl font-semibold text-gray-900">Commits</h1>
+                </div>
+                <div class="flex items-center space-x-4">
+                    <a href="/logout" class="text-gray-500 hover:text-gray-700">
+                        <i class="fas fa-sign-out-alt mr-1"></i>Logout
+                    </a>
+                </div>
+            </div>
+        </div>
+    </nav>
+
+    <!-- Commits Header -->
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
+        <div class="doltejo-card rounded-lg p-6 mb-6">
+            <div class="flex items-start justify-between">
+                <div class="flex-1">
+                    <h2 class="text-2xl font-bold text-gray-900 mb-2">
+                        <i class="fas fa-code-branch mr-2"></i>Commit History
+                    </h2>
+                    <p class="text-gray-600 mb-4">
+                        Version history for database:
+                        <strong>{{.database}}</strong>
+                    </p>
+                    <div
+                        class="flex items-center text-sm text-gray-500 space-x-6"
+                    >
+                        <span>
+                            <i class="fas fa-list-ol mr-1"></i>{{len .commits}}
+                            commits
+                        </span>
+                        <span>
+                            <i class="fas fa-git-alt mr-1"></i>main branch
+                        </span>
+                    </div>
+                </div>
+                <div class="flex items-center space-x-2">
+                    <button
+                        onclick="showCommitModal()"
+                        class="bg-green-600 hover:bg-green-700 text-white px-3 py-1 rounded text-sm"
+                    >
+                        <i class="fas fa-plus mr-1"></i>New Commit
+                    </button>
+                    <button
+                        onclick="showBranchModal()"
+                        class="bg-blue-600 hover:bg-blue-700 text-white px-3 py-1 rounded text-sm"
+                    >
+                        <i class="fas fa-code-branch mr-1"></i>New Branch
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Commit List -->
+        <div class="doltejo-card rounded-lg p-6">
+            <div class="flex items-center justify-between mb-6">
+                <h3 class="text-lg font-semibold text-gray-900">
+                    <i class="fas fa-history mr-2"></i>Commit Timeline
+                </h3>
+                <div class="flex items-center space-x-2">
+                    <input
+                        type="text"
+                        id="search-commits"
+                        placeholder="Search commits..."
+                        class="px-3 py-1 border border-gray-300 rounded text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    />
+                    <select
+                        id="author-filter"
+                        class="px-3 py-1 border border-gray-300 rounded text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    >
+                        <option value="">All authors</option>
+                        <!-- Dynamic author list would go here -->
+                    </select>
+                </div>
+            </div>
+
+            {{if .commits}}
+            <div class="space-y-4">
+                {{range $index, $commit := .commits}}
+                <div class="commit-item relative pl-8 pb-8">
+                    <!-- Timeline line -->
+                    {{if ne $index 0}}
+                    <div
+                        class="absolute left-3 top-8 bottom-0 w-0.5 bg-gray-200"
+                    ></div>
+                    {{end}}
+
+                    <!-- Commit dot -->
+                    <div
+                        class="absolute left-1 top-2 w-4 h-4 bg-blue-600 rounded-full border-2 border-white shadow"
+                    ></div>
+
+                    <!-- Commit content -->
+                    <div
+                        class="border border-gray-200 rounded-lg p-4 bg-white hover:shadow-md transition duration-300"
+                    >
+                        <div class="flex items-start justify-between">
+                            <div class="flex-1">
+                                <div class="flex items-center mb-2">
+                                    <h4 class="font-medium text-gray-900 mr-3">
+                                        {{.Message}}
+                                    </h4>
+                                    <span
+                                        class="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-gray-100 text-gray-800"
+                                    >
+                                        <i class="fas fa-code mr-1"></i
+                                        >{{.Hash}}
+                                    </span>
+                                </div>
+
+                                <div
+                                    class="flex items-center text-sm text-gray-500 space-x-4"
+                                >
+                                    {{if .Author}}
+                                    <span class="flex items-center">
+                                        <i class="fas fa-user mr-1"></i>
+                                        <span class="font-medium"
+                                            >{{.Author}}</span
+                                        >
+                                        {{if .Email}}
+                                        <span class="ml-1 text-gray-400"
+                                            >&lt;{{.Email}}&gt;</span
+                                        >
+                                        {{end}}
+                                    </span>
+                                    {{end}} {{if .Date}}
+                                    <span class="flex items-center">
+                                        <i class="fas fa-calendar mr-1"></i>
+                                        {{.Date}}
+                                    </span>
+                                    {{end}}
+                                </div>
+                            </div>
+
+                            <div class="flex items-center space-x-2 ml-4">
+                                <button
+                                    onclick="showCommitDetails('{{.Hash}}')"
+                                    class="text-blue-600 hover:text-blue-700 text-sm px-2 py-1 rounded hover:bg-blue-50"
+                                    title="View commit details"
+                                >
+                                    <i class="fas fa-eye mr-1"></i>View
+                                </button>
+                                <button
+                                    onclick="copyCommitHash('{{.Hash}}')"
+                                    class="text-gray-600 hover:text-gray-700 text-sm px-2 py-1 rounded hover:bg-gray-50"
+                                    title="Copy commit hash"
+                                >
+                                    <i class="fas fa-copy mr-1"></i>Copy
+                                </button>
+                                <button
+                                    onclick="showCommitActions('{{.Hash}}')"
+                                    class="text-gray-600 hover:text-gray-700 text-sm px-2 py-1 rounded hover:bg-gray-50"
+                                    title="More actions"
+                                >
+                                    <i class="fas fa-ellipsis-v"></i>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                {{end}}
+            </div>
+
+            <!-- Pagination -->
+            <div class="mt-8 flex items-center justify-between">
+                <div class="text-sm text-gray-500">
+                    Showing {{len .commits}} of {{len .commits}} commits
+                </div>
+                <div class="flex items-center space-x-2">
+                    <button
+                        class="px-3 py-1 border border-gray-300 rounded text-sm hover:bg-gray-50 disabled:opacity-50"
+                        disabled
+                    >
+                        <i class="fas fa-chevron-left mr-1"></i>Previous
+                    </button>
+                    <span class="px-3 py-1 text-sm text-gray-500">Page 1</span>
+                    <button
+                        class="px-3 py-1 border border-gray-300 rounded text-sm hover:bg-gray-50 disabled:opacity-50"
+                        disabled
+                    >
+                        Next <i class="fas fa-chevron-right ml-1"></i>
+                    </button>
+                </div>
+            </div>
+            {{else}}
+            <div class="text-center py-12">
+                <i class="fas fa-code-branch text-4xl text-gray-400 mb-4"></i>
+                <h3 class="text-lg font-medium text-gray-900 mb-2">
+                    No commits yet
+                </h3>
+                <p class="text-gray-600 mb-6">
+                    This database hasn't been initialized or has no commit
+                    history.
+                </p>
+                <button
+                    onclick="showCommitModal()"
+                    class="bg-green-600 hover:bg-green-700 text-white font-semibold py-2 px-4 rounded-lg"
+                >
+                    <i class="fas fa-plus mr-2"></i>Create First Commit
+                </button>
+            </div>
+            {{end}}
+        </div>
+
+        <!-- Branch Info -->
+        <div class="doltejo-card rounded-lg p-6 mt-6">
+            <h3 class="text-lg font-semibold text-gray-900 mb-4">
+                <i class="fas fa-git-alt mr-2"></i>Branch Information
+            </h3>
+            <div class="grid md:grid-cols-2 gap-4">
+                <div class="bg-blue-50 rounded-lg p-4">
+                    <h4 class="font-medium text-blue-900 mb-2">
+                        Current Branch
+                    </h4>
+                    <div class="flex items-center">
+                        <i class="fas fa-code-branch text-blue-600 mr-2"></i>
+                        <span class="font-mono text-blue-800">main</span>
+                        <span
+                            class="ml-2 inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-blue-100 text-blue-800"
+                        >
+                            default
+                        </span>
+                    </div>
+                </div>
+                <div class="bg-gray-50 rounded-lg p-4">
+                    <h4 class="font-medium text-gray-900 mb-2">
+                        Available Branches
+                    </h4>
+                    <div class="text-sm text-gray-600">
+                        <span>1 branch total</span>
+                        <button
+                            onclick="showBranchModal()"
+                            class="ml-2 text-blue-600 hover:text-blue-700"
+                        >
+                            <i class="fas fa-plus mr-1"></i>Create new
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Commit Details Modal -->
+<div
+    id="commit-details-modal"
+    class="fixed inset-0 bg-black bg-opacity-50 hidden items-center justify-center z-50"
+>
+    <div
+        class="bg-white rounded-lg shadow-xl max-w-2xl w-full mx-4 max-h-96 overflow-y-auto"
+    >
+        <div class="p-6">
+            <div class="flex items-center justify-between mb-4">
+                <h3 class="text-lg font-semibold text-gray-900">
+                    <i class="fas fa-code mr-2"></i>Commit Details
+                </h3>
+                <button
+                    onclick="hideCommitDetailsModal()"
+                    class="text-gray-400 hover:text-gray-600"
+                >
+                    <i class="fas fa-times"></i>
+                </button>
+            </div>
+            <div id="commit-details-content" class="space-y-4">
+                <!-- Dynamic content will be loaded here -->
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    // Search functionality
+    document.addEventListener("DOMContentLoaded", function () {
+        const searchInput = document.getElementById("search-commits");
+        if (searchInput) {
+            searchInput.addEventListener("input", function () {
+                const searchTerm = this.value.toLowerCase();
+                const commitItems = document.querySelectorAll(".commit-item");
+
+                commitItems.forEach((item) => {
+                    const message = item
+                        .querySelector("h4")
+                        .textContent.toLowerCase();
+                    const author = item.querySelector(".fas.fa-user")
+                        ? item
+                              .querySelector(".fas.fa-user")
+                              .parentElement.textContent.toLowerCase()
+                        : "";
+                    const hash = item.querySelector(".fas.fa-code")
+                        ? item
+                              .querySelector(".fas.fa-code")
+                              .parentElement.textContent.toLowerCase()
+                        : "";
+
+                    if (
+                        message.includes(searchTerm) ||
+                        author.includes(searchTerm) ||
+                        hash.includes(searchTerm)
+                    ) {
+                        item.style.display = "block";
+                    } else {
+                        item.style.display = "none";
+                    }
+                });
+            });
+        }
+    });
+
+    // Show commit details modal
+    function showCommitDetails(hash) {
+        const modal = document.getElementById("commit-details-modal");
+        const content = document.getElementById("commit-details-content");
+
+        content.innerHTML = `
+        <div class="bg-gray-50 rounded-lg p-4">
+            <h4 class="font-medium mb-2">Commit Hash</h4>
+            <code class="bg-white px-2 py-1 rounded border">${hash}</code>
+        </div>
+        <div class="text-center text-gray-600">
+            <i class="fas fa-info-circle mr-1"></i>
+            Detailed commit diff and file changes will be available in the next phase
+        </div>
+    `;
+
+        modal.classList.remove("hidden");
+        modal.classList.add("flex");
+    }
+
+    // Hide commit details modal
+    function hideCommitDetailsModal() {
+        const modal = document.getElementById("commit-details-modal");
+        modal.classList.add("hidden");
+        modal.classList.remove("flex");
+    }
+
+    // Copy commit hash to clipboard
+    function copyCommitHash(hash) {
+        navigator.clipboard
+            .writeText(hash)
+            .then(() => {
+                showNotification("Commit hash copied to clipboard!", "success");
+            })
+            .catch(() => {
+                showNotification("Failed to copy commit hash", "error");
+            });
+    }
+
+    // Show commit actions menu
+    function showCommitActions(hash) {
+        showNotification(
+            `Actions for commit ${hash.substring(0, 7)} coming soon!`,
+            "info",
+        );
+    }
+
+    // Create new commit modal
+    function showCommitModal() {
+        showNotification("New commit interface coming soon!", "info");
+    }
+
+    // Create new branch modal
+    function showBranchModal() {
+        showNotification("New branch interface coming soon!", "info");
+    }
+
+    // Close modal when clicking outside
+    document
+        .getElementById("commit-details-modal")
+        .addEventListener("click", function (e) {
+            if (e.target === this) {
+                hideCommitDetailsModal();
+            }
+        });
+
+    // Close modal with Escape key
+    document.addEventListener("keydown", function (e) {
+        if (e.key === "Escape") {
+            hideCommitDetailsModal();
+        }
+    });
+
+    // Helper functions for template compatibility
+    function substr(str, start, end) {
+        return str ? str.substring(start, end) : "";
+    }
+</script>
+{{end}}
