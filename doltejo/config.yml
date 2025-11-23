@@ -1,0 +1,40 @@
+# Doltejo Configuration File
+#
+# This file contains all configuration for the Doltejo database collaboration platform.
+#
+# IMPORTANT:
+# - Change the jwt_secret in production!
+# - Generate password hashes using: doltejo hash-password <password>
+# - Keep this file secure (permissions 600)
+
+server:
+  port: 3000
+  host: "localhost"
+  jwt_secret: "doltejo-secure-jwt-secret-key-change-in-production-2024"
+  session_name: "doltejo-session"
+  template_dir: "./web/templates"
+  static_dir: "./web/static"
+  database_path: "./data/doltejo.db"
+
+auth:
+  method: "config" # Use "database" for database-based auth
+  users:
+    - username: "admin"
+      password_hash: "$2a$10$jHhQVyPaUtMnH3/6Ot0vDeVS4TNqrI2RxLiweiG5JWH85eXDLaTna"
+      email: "admin@localhost"
+      role: "admin"
+      enabled: true
+    - username: "developer"
+      password_hash: "$2a$10$383IL1oRGwQZ5OWJQz6lceh/sdL5W1lllOqsOIo9kJhSvJWG4pDO."
+      email: "dev@localhost"
+      role: "user"
+      enabled: true
+
+dolt:
+  data_path: "./data/databases"
+  default_timeout: "30s"
+  anonymous_timeout: "10s"
+  max_query_length: 10000
+  enable_logging: true
+  security_log_path: "./logs/security.log"
+  working_area_checking: true

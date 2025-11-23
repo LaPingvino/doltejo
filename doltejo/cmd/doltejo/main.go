@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"flag"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
@@ -10,6 +12,7 @@ import (
 	"time"
 
 	"doltejo.org/doltejo/internal/auth"
+	"doltejo.org/doltejo/internal/config"
 	"doltejo.org/doltejo/internal/database"
 	"doltejo.org/doltejo/internal/dolt"
 	"doltejo.org/doltejo/internal/web"
@@ -18,38 +21,66 @@ import (
 )
 
 func main() {
+	// Parse command line flags
+	configFile := flag.String("config", "config.yml", "Configuration file path")
+	flag.Parse()
+
 	// Load environment variables
 	if err := godotenv.Load(); err != nil {
 		log.Printf("Warning: .env file not found: %v", err)
 	}
 
-	// Get configuration from environment
-	port := getEnv("PORT", "3000")
-	dbPath := getEnv("DATABASE_PATH", "./data/doltejo.db")
-	doltDataPath := getEnv("DOLT_DATA_PATH", "./data/databases")
-	jwtSecret := getEnv("JWT_SECRET", "your-secret-key-change-in-production")
+	// Load configuration
+	cfg, err := config.LoadConfig(*configFile)
+	if err != nil {
+		log.Printf("Warning: Failed to load config from %s: %v", *configFile, err)
+		log.Println("Using default configuration. Run 'doltejo-admin generate-config' to create a config file.")
+		cfg = config.DefaultConfig()
+	}
+
+	// Override config with environment variables if present
+	if port := os.Getenv("PORT"); port != "" {
+		cfg.Server.Port = parsePort(port)
+	}
+	if dbPath := os.Getenv("DATABASE_PATH"); dbPath != "" {
+		cfg.Server.DatabasePath = dbPath
+	}
+	if doltDataPath := os.Getenv("DOLT_DATA_PATH"); doltDataPath != "" {
+		cfg.Dolt.DataPath = doltDataPath
+	}
+	if jwtSecret := os.Getenv("JWT_SECRET"); jwtSecret != "" {
+		cfg.Server.JWTSecret = jwtSecret
+	}
 
 	// Initialize services
 	log.Println("🚀 Starting Doltejo...")
-
-	// Initialize database
-	db, err := database.New(dbPath)
-	if err != nil {
-		log.Fatal("Failed to initialize database:", err)
-	}
-	defer db.Close()
+	log.Printf("📋 Using config: %s", *configFile)
+	log.Printf("🔐 Auth method: %s", cfg.Auth.Method)
 
 	// Initialize Dolt service
-	doltService, err := dolt.New(doltDataPath)
+	doltService, err := dolt.New(cfg.Dolt.DataPath)
 	if err != nil {
 		log.Fatal("Failed to initialize Dolt service:", err)
 	}
 
-	// Initialize auth service
-	authService := auth.New(jwtSecret, db.GetDB())
+	var webService *web.Service
 
-	// Initialize web service
-	webService := web.New(db, doltService, authService)
+	// Initialize authentication service based on config
+	if cfg.Auth.Method == "config" {
+		// Use config-based authentication
+		configAuthService := auth.NewConfigAuthService(cfg)
+		webService = web.NewWithConfigAuth(doltService, configAuthService, cfg)
+	} else {
+		// Use database-based authentication (fallback/legacy)
+		db, err := database.New(cfg.Server.DatabasePath)
+		if err != nil {
+			log.Fatal("Failed to initialize database:", err)
+		}
+		defer db.Close()
+
+		dbAuthService := auth.New(cfg.Server.JWTSecret, db.GetDB())
+		webService = web.New(db, doltService, dbAuthService)
+	}
 
 	// Set up Gin router
 	if getEnv("GIN_MODE", "debug") == "release" {
@@ -59,26 +90,29 @@ func main() {
 	router := gin.Default()
 
 	// Load HTML templates
-	router.LoadHTMLGlob("web/templates/*")
+	router.LoadHTMLGlob(cfg.Server.TemplateDir + "/*")
 
 	// Serve static files
-	router.Static("/static", "./web/static")
+	if cfg.Server.StaticDir != "" {
+		router.Static("/static", cfg.Server.StaticDir)
+	}
 
 	// Setup routes
 	webService.SetupRoutes(router)
 
 	// Create HTTP server
+	addr := fmt.Sprintf("%s:%d", cfg.Server.Host, cfg.Server.Port)
 	srv := &http.Server{
-		Addr:    ":" + port,
+		Addr:    addr,
 		Handler: router,
 	}
 
 	// Start server in a goroutine
 	go func() {
-		log.Printf("🌐 Doltejo server starting on port %s", port)
-		log.Printf("📊 Database path: %s", dbPath)
-		log.Printf("🗄️  Dolt data path: %s", doltDataPath)
-		log.Printf("🔗 Visit: http://localhost:%s", port)
+		log.Printf("🌐 Doltejo server starting on %s", addr)
+		log.Printf("📊 Database path: %s", cfg.Server.DatabasePath)
+		log.Printf("🗄️  Dolt data path: %s", cfg.Dolt.DataPath)
+		log.Printf("🔗 Visit: http://%s", addr)
 
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 			log.Fatal("Failed to start server:", err)
@@ -107,4 +141,13 @@ func getEnv(key, defaultValue string) string {
 		return value
 	}
 	return defaultValue
+}
+
+func parsePort(portStr string) int {
+	if port := 0; port > 0 && port <= 65535 {
+		if _, err := fmt.Sscanf(portStr, "%d", &port); err == nil {
+			return port
+		}
+	}
+	return 3000
 }

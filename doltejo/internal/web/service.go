@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"doltejo.org/doltejo/internal/auth"
+	"doltejo.org/doltejo/internal/config"
 	"doltejo.org/doltejo/internal/database"
 	"doltejo.org/doltejo/internal/dolt"
 	"github.com/gin-gonic/gin"
@@ -13,28 +14,45 @@ import (
 
 // Service handles web requests and responses
 type Service struct {
-	db          *database.Service
-	dolt        *dolt.Service
-	auth        *auth.Service
-	authService *auth.Service
+	db            *database.Service
+	dolt          *dolt.Service
+	auth          *auth.Service
+	configAuth    *auth.ConfigAuthService
+	config        *config.Config
+	useConfigAuth bool
 }
 
-// New creates a new web service
+// New creates a new web service with database-based authentication
 func New(db *database.Service, doltService *dolt.Service, authService *auth.Service) *Service {
 	return &Service{
-		db:          db,
-		dolt:        doltService,
-		auth:        authService,
-		authService: authService,
+		db:            db,
+		dolt:          doltService,
+		auth:          authService,
+		useConfigAuth: false,
+	}
+}
+
+// NewWithConfigAuth creates a new web service with config-based authentication
+func NewWithConfigAuth(doltService *dolt.Service, configAuthService *auth.ConfigAuthService, cfg *config.Config) *Service {
+	return &Service{
+		dolt:          doltService,
+		configAuth:    configAuthService,
+		config:        cfg,
+		useConfigAuth: true,
 	}
 }
 
 // SetupRoutes configures all web routes
 func (s *Service) SetupRoutes(router *gin.Engine) {
-	// Initialize auth schema
-	if err := s.authService.InitSchema(); err != nil {
-		panic("Failed to initialize auth schema: " + err.Error())
+	// Initialize auth schema (only for database auth)
+	if !s.useConfigAuth && s.auth != nil {
+		if err := s.auth.InitSchema(); err != nil {
+			panic("Failed to initialize auth schema: " + err.Error())
+		}
 	}
+
+	// Add auth middleware to all routes
+	router.Use(s.authMiddleware())
 
 	// Public routes
 	public := router.Group("/")
@@ -47,12 +65,16 @@ func (s *Service) SetupRoutes(router *gin.Engine) {
 		public.POST("/databases/:name/sql", s.handleSQLQuery)
 		public.GET("/login", s.handleLoginPage)
 		public.POST("/login", s.handleLogin)
-		public.GET("/register", s.handleRegisterPage)
-		public.POST("/register", s.handleRegister)
 		public.GET("/logout", s.handleLogout)
+
+		// Only add register routes for database auth
+		if !s.useConfigAuth {
+			public.GET("/register", s.handleRegisterPage)
+			public.POST("/register", s.handleRegister)
+		}
 	}
 
-	// API routes (JSON responses)
+	// API routes (require authentication)
 	api := router.Group("/api")
 	api.Use(s.requireAuth())
 	{
@@ -70,62 +92,19 @@ func (s *Service) SetupRoutes(router *gin.Engine) {
 		api.POST("/databases/:name/commit", s.handleCommit)
 		api.GET("/databases/:name/commits", s.handleListCommits)
 
-		// SQL operations (full access for authenticated users)
+		// SQL operations
 		api.POST("/databases/:name/sql", s.handleSQLQueryAPI)
 
 		// User management
 		api.GET("/users/me", s.handleGetCurrentUser)
 	}
 
-	// Protected web routes
+	// Protected web routes (require authentication)
 	protected := router.Group("/")
 	protected.Use(s.requireAuth())
 	{
 		protected.GET("/dashboard", s.handleDashboard)
 	}
-}
-
-// Authentication middleware
-func (s *Service) requireAuth() gin.HandlerFunc {
-	return gin.HandlerFunc(func(c *gin.Context) {
-		// Try to get token from cookie first
-		token, err := c.Cookie("auth_token")
-		if err != nil {
-			// Try Authorization header
-			authHeader := c.GetHeader("Authorization")
-			if authHeader == "" {
-				s.redirectToLogin(c)
-				return
-			}
-
-			// Extract token from "Bearer <token>"
-			parts := strings.Split(authHeader, " ")
-			if len(parts) != 2 || parts[0] != "Bearer" {
-				c.JSON(http.StatusUnauthorized, gin.H{"error": "Invalid authorization header"})
-				c.Abort()
-				return
-			}
-			token = parts[1]
-		}
-
-		// Validate token
-		claims, err := s.authService.ValidateToken(token)
-		if err != nil {
-			if isAPIRequest(c) {
-				c.JSON(http.StatusUnauthorized, gin.H{"error": "Invalid token"})
-			} else {
-				s.redirectToLogin(c)
-			}
-			c.Abort()
-			return
-		}
-
-		// Set user info in context
-		c.Set("user_id", claims.UserID)
-		c.Set("username", claims.Username)
-		c.Set("is_admin", claims.IsAdmin)
-		c.Next()
-	})
 }
 
 // Helper functions
@@ -182,7 +161,8 @@ func (s *Service) handleHome(c *gin.Context) {
 
 func (s *Service) handleLoginPage(c *gin.Context) {
 	c.HTML(http.StatusOK, "login.html", gin.H{
-		"title": "Login - Doltejo",
+		"title":           "Login - Doltejo",
+		"use_config_auth": s.useConfigAuth,
 	})
 }
 
@@ -304,7 +284,21 @@ func (s *Service) handleLogin(c *gin.Context) {
 		return
 	}
 
-	token, user, err := s.authService.Login(req.Username, req.Password)
+	var token string
+	var user interface{}
+	var err error
+
+	// Use appropriate auth service based on configuration
+	if s.useConfigAuth {
+		var configUser *auth.ConfigUser
+		token, configUser, err = s.configAuth.Login(req.Username, req.Password)
+		user = configUser
+	} else {
+		var dbUser *auth.User
+		token, dbUser, err = s.auth.Login(req.Username, req.Password)
+		user = dbUser
+	}
+
 	if err != nil {
 		if isAPIRequest(c) {
 			c.JSON(http.StatusUnauthorized, gin.H{"error": "Invalid credentials"})
@@ -330,6 +324,17 @@ func (s *Service) handleLogin(c *gin.Context) {
 	}
 }
 
+func (s *Service) handleLogout(c *gin.Context) {
+	// Clear the auth token cookie
+	c.SetCookie("auth_token", "", -1, "/", "", false, true)
+
+	if isAPIRequest(c) {
+		c.JSON(http.StatusOK, gin.H{"message": "Logged out successfully"})
+	} else {
+		c.Redirect(http.StatusFound, "/")
+	}
+}
+
 func (s *Service) handleRegister(c *gin.Context) {
 	var req struct {
 		Username string `form:"username" json:"username" binding:"required"`
@@ -349,7 +354,7 @@ func (s *Service) handleRegister(c *gin.Context) {
 		return
 	}
 
-	user, err := s.authService.Register(req.Username, req.Email, req.Password)
+	user, err := s.auth.Register(req.Username, req.Email, req.Password)
 	if err != nil {
 		if isAPIRequest(c) {
 			c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
@@ -367,11 +372,6 @@ func (s *Service) handleRegister(c *gin.Context) {
 	} else {
 		c.Redirect(http.StatusFound, "/login")
 	}
-}
-
-func (s *Service) handleLogout(c *gin.Context) {
-	c.SetCookie("auth_token", "", -1, "/", "", false, true)
-	c.Redirect(http.StatusFound, "/")
 }
 
 // API handlers
@@ -518,7 +518,7 @@ func (s *Service) handleCommit(c *gin.Context) {
 	// Use user's email if not provided
 	email := req.Email
 	if email == "" {
-		if user, err := s.authService.GetUserByID(userID); err == nil {
+		if user, err := s.auth.GetUserByID(userID); err == nil {
 			email = user.Email
 		}
 	}
@@ -560,7 +560,7 @@ func (s *Service) handleListCommits(c *gin.Context) {
 func (s *Service) handleGetCurrentUser(c *gin.Context) {
 	userID := c.GetInt("user_id")
 
-	user, err := s.authService.GetUserByID(userID)
+	user, err := s.auth.GetUserByID(userID)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to get user info"})
 		return
@@ -574,8 +574,9 @@ func (s *Service) handleSQLPage(c *gin.Context) {
 	dbName := c.Param("name")
 
 	c.HTML(http.StatusOK, "sql.html", gin.H{
-		"title":    "SQL Query - " + dbName + " - Doltejo",
-		"database": dbName,
+		"title":         "SQL Query - " + dbName + " - Doltejo",
+		"database":      dbName,
+		"authenticated": s.isAuthenticated(c),
 	})
 }
 
@@ -592,13 +593,8 @@ func (s *Service) handleSQLQuery(c *gin.Context) {
 		return
 	}
 
-	// Check if user is authenticated
-	isAuthenticated := false
-	if token, err := c.Cookie("auth_token"); err == nil {
-		if _, err := s.authService.ValidateToken(token); err == nil {
-			isAuthenticated = true
-		}
-	}
+	// Check if user is authenticated using middleware context
+	isAuthenticated := s.isAuthenticated(c)
 
 	// Execute query with restrictions for non-authenticated users
 	result, err := s.executeSQL(dbName, query, isAuthenticated)
@@ -649,4 +645,120 @@ func (s *Service) handleSQLQueryAPI(c *gin.Context) {
 // executeSQL wraps the Dolt service ExecuteSQL method
 func (s *Service) executeSQL(dbName, query string, isAuthenticated bool) ([]map[string]interface{}, error) {
 	return s.dolt.ExecuteSQL(dbName, query, isAuthenticated)
+}
+
+// authMiddleware validates JWT tokens and sets user context
+func (s *Service) authMiddleware() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		// Get token from cookie or Authorization header
+		token := c.GetHeader("Authorization")
+		if token == "" {
+			if cookie, err := c.Cookie("auth_token"); err == nil {
+				token = cookie
+			}
+		} else {
+			// Remove "Bearer " prefix if present
+			if len(token) > 7 && token[:7] == "Bearer " {
+				token = token[7:]
+			}
+		}
+
+		if token == "" {
+			c.Next()
+			return
+		}
+
+		// Validate token using appropriate auth service
+		if s.useConfigAuth {
+			claims, err := s.configAuth.ValidateToken(token)
+			if err == nil {
+				c.Set("authenticated", true)
+				c.Set("username", claims.Username)
+				c.Set("is_admin", claims.IsAdmin)
+				c.Set("role", claims.Role)
+			}
+		} else {
+			claims, err := s.auth.ValidateToken(token)
+			if err == nil {
+				c.Set("authenticated", true)
+				c.Set("user_id", claims.UserID)
+				c.Set("username", claims.Username)
+				c.Set("is_admin", claims.IsAdmin)
+			}
+		}
+
+		c.Next()
+	}
+}
+
+// requireAuth middleware ensures user is authenticated
+func (s *Service) requireAuth() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if !s.isAuthenticated(c) {
+			if isAPIRequest(c) {
+				c.JSON(http.StatusUnauthorized, gin.H{"error": "Authentication required"})
+			} else {
+				c.Redirect(http.StatusFound, "/login")
+			}
+			c.Abort()
+			return
+		}
+		c.Next()
+	}
+}
+
+// requireAdmin middleware ensures user is authenticated and has admin role
+func (s *Service) requireAdmin() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if !s.isAuthenticated(c) {
+			if isAPIRequest(c) {
+				c.JSON(http.StatusUnauthorized, gin.H{"error": "Authentication required"})
+			} else {
+				c.Redirect(http.StatusFound, "/login")
+			}
+			c.Abort()
+			return
+		}
+
+		if !s.isAdmin(c) {
+			if isAPIRequest(c) {
+				c.JSON(http.StatusForbidden, gin.H{"error": "Admin access required"})
+			} else {
+				c.HTML(http.StatusForbidden, "error.html", gin.H{
+					"title": "Access Denied",
+					"error": "Admin access required",
+				})
+			}
+			c.Abort()
+			return
+		}
+		c.Next()
+	}
+}
+
+// Helper functions for authentication checks
+func (s *Service) isAuthenticated(c *gin.Context) bool {
+	authenticated, exists := c.Get("authenticated")
+	return exists && authenticated.(bool)
+}
+
+func (s *Service) isAdmin(c *gin.Context) bool {
+	isAdmin, exists := c.Get("is_admin")
+	return exists && isAdmin.(bool)
+}
+
+func (s *Service) getUsername(c *gin.Context) string {
+	username, exists := c.Get("username")
+	if exists {
+		return username.(string)
+	}
+	return ""
+}
+
+func (s *Service) getUserID(c *gin.Context) int {
+	userID, exists := c.Get("user_id")
+	if exists {
+		return userID.(int)
+	}
+	return 0
 }
