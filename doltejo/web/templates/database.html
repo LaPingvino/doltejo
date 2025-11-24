@@ -243,7 +243,27 @@
                             <div class="flex items-center justify-between">
                                 <div>
                                     <p class="font-medium text-gray-900">
-                                        {{.Message}}
+                                        <span
+                                            class="commit-message-short"
+                                            id="short-{{.Hash}}"
+                                        >
+                                            {{truncateCommit .Message 80}}
+                                        </span>
+                                        <span
+                                            class="commit-message-full hidden"
+                                            id="full-{{.Hash}}"
+                                        >
+                                            {{.Message}}
+                                        </span>
+                                        {{if gt (len .Message) 80}}
+                                        <button
+                                            onclick="toggleCommitMessage('{{.Hash}}')"
+                                            class="text-blue-600 hover:text-blue-700 text-xs ml-2 expand-btn"
+                                            id="expand-{{.Hash}}"
+                                        >
+                                            ...more
+                                        </button>
+                                        {{end}}
                                     </p>
                                     <p class="text-sm text-gray-500">
                                         <i class="fas fa-user mr-1"></i
@@ -714,6 +734,25 @@
                 setTimeout(() => {
                     notification.remove();
                 }, 3000);
+            }
+
+            // Toggle commit message expansion
+            function toggleCommitMessage(hash) {
+                const shortMsg = document.getElementById(`short-${hash}`);
+                const fullMsg = document.getElementById(`full-${hash}`);
+                const expandBtn = document.getElementById(`expand-${hash}`);
+
+                if (shortMsg.classList.contains("hidden")) {
+                    // Currently showing full, switch to short
+                    shortMsg.classList.remove("hidden");
+                    fullMsg.classList.add("hidden");
+                    expandBtn.textContent = "...more";
+                } else {
+                    // Currently showing short, switch to full
+                    shortMsg.classList.add("hidden");
+                    fullMsg.classList.remove("hidden");
+                    expandBtn.textContent = "less";
+                }
             }
         </script>
     </body>

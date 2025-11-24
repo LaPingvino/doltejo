@@ -259,7 +259,7 @@ func (s *Service) GetTables(dbName string) ([]TableInfo, error) {
 		// Get schema info
 		if schema, err := s.getTableSchema(dbPath, tableName); err == nil {
 			tableInfo.Schema = schema
-			tableInfo.ColumnSummary = s.extractColumnSummary(schema, 80)
+			tableInfo.ColumnSummary = s.extractColumnSummary(schema, 120)
 		}
 
 		tables = append(tables, tableInfo)
@@ -354,7 +354,7 @@ func (s *Service) GetTablesAtCommit(dbName string, commitHash string) ([]TableIn
 					}
 				}
 				if len(columns) > 0 {
-					tableInfo.ColumnSummary = s.formatColumnSummary(columns, 80)
+					tableInfo.ColumnSummary = s.formatColumnSummary(columns, 120)
 				}
 			}
 		}
