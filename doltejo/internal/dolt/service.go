@@ -2,6 +2,7 @@ package dolt
 
 import (
 	"context"
+	"encoding/csv"
 	"fmt"
 	"log"
 	"os"
@@ -10,21 +11,36 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
-// Service handles Dolt database operations
+// UserServer represents a running Dolt server for a specific user
+type UserServer struct {
+	Username string
+	Port     int
+	Process  *exec.Cmd
+	Running  bool
+}
+
+// Service provides Dolt database operations
 type Service struct {
-	dataPath string
+	dataPath    string
+	userServers map[string]*UserServer // key: username
+	serversMux  sync.RWMutex
+	nextPort    int
+	basePort    int
 }
 
 // DatabaseInfo represents a Dolt database
 type DatabaseInfo struct {
-	Name       string `json:"name"`
-	Path       string `json:"path"`
-	Branch     string `json:"branch"`
-	LastCommit string `json:"last_commit"`
-	Status     string `json:"status"`
+	Name         string `json:"name"`
+	Path         string `json:"path"`
+	Branch       string `json:"branch"`
+	LastCommit   string `json:"last_commit"`
+	Status       string `json:"status"`
+	HasChanges   bool   `json:"has_changes"`
+	WorkingTrees int    `json:"working_trees"`
 }
 
 // TableInfo represents a database table
@@ -37,11 +53,39 @@ type TableInfo struct {
 
 // CommitInfo represents a database commit
 type CommitInfo struct {
-	Hash    string `json:"hash"`
-	Message string `json:"message"`
-	Author  string `json:"author"`
-	Date    string `json:"date"`
-	Email   string `json:"email"`
+	Hash         string         `json:"hash"`
+	Message      string         `json:"message"`
+	Author       string         `json:"author"`
+	Date         string         `json:"date"`
+	Email        string         `json:"email"`
+	ParentHashes []string       `json:"parent_hashes"`
+	Changes      *CommitChanges `json:"changes,omitempty"`
+	Stats        *CommitStats   `json:"stats,omitempty"`
+}
+
+// CommitChanges represents changes in a commit
+type CommitChanges struct {
+	TablesAdded    []string `json:"tables_added"`
+	TablesModified []string `json:"tables_modified"`
+	TablesDropped  []string `json:"tables_dropped"`
+	RowsInserted   int      `json:"rows_inserted"`
+	RowsUpdated    int      `json:"rows_updated"`
+	RowsDeleted    int      `json:"rows_deleted"`
+}
+
+// CommitStats represents commit statistics
+type CommitStats struct {
+	FilesChanged int `json:"files_changed"`
+	Insertions   int `json:"insertions"`
+	Deletions    int `json:"deletions"`
+}
+
+// BranchInfo represents branch information
+type BranchInfo struct {
+	Name      string `json:"name"`
+	Hash      string `json:"hash"`
+	IsCurrent bool   `json:"is_current"`
+	IsRemote  bool   `json:"is_remote"`
 }
 
 // CloneInfo represents information needed to clone a database
@@ -66,8 +110,16 @@ func New(dataPath string) (*Service, error) {
 		return nil, fmt.Errorf("dolt not found: %w", err)
 	}
 
+	// Ensure data directory exists
+	if err := os.MkdirAll(dataPath, 0755); err != nil {
+		return nil, fmt.Errorf("failed to create data directory: %w", err)
+	}
+
 	return &Service{
-		dataPath: dataPath,
+		dataPath:    dataPath,
+		userServers: make(map[string]*UserServer),
+		basePort:    51000, // Start allocating ports from 51000
+		nextPort:    51000,
 	}, nil
 }
 
@@ -125,6 +177,16 @@ func (s *Service) ListDatabases() ([]DatabaseInfo, error) {
 			dbInfo.LastCommit = commit
 		}
 
+		// Check for uncommitted changes
+		if hasChanges, err := s.hasUncommittedChanges(dbPath); err == nil {
+			dbInfo.HasChanges = hasChanges
+		}
+
+		// Get working trees count (tables)
+		if tables, err := s.GetTables(dbInfo.Name); err == nil {
+			dbInfo.WorkingTrees = len(tables)
+		}
+
 		// Get status
 		if status, err := s.getStatus(dbPath); err == nil {
 			dbInfo.Status = status
@@ -154,22 +216,24 @@ func (s *Service) GetTables(dbName string) ([]TableInfo, error) {
 		return nil, fmt.Errorf("failed to list tables: %s", output)
 	}
 
+	// Parse CSV output properly
+	reader := csv.NewReader(strings.NewReader(string(output)))
+	records, err := reader.ReadAll()
+	if err != nil {
+		return nil, fmt.Errorf("failed to parse CSV output: %v", err)
+	}
+
 	var tables []TableInfo
-	lines := strings.Split(strings.TrimSpace(string(output)), "\n")
-
-	for i, line := range lines {
-		line = strings.TrimSpace(line)
-		if line == "" || i == 0 { // Skip empty lines and CSV header
+	for i, record := range records {
+		if i == 0 { // Skip CSV header
 			continue
 		}
 
-		// Parse CSV line: "table_name,row_count"
-		parts := strings.Split(line, ",")
-		if len(parts) < 2 {
+		if len(record) < 2 {
 			continue
 		}
 
-		tableName := parts[0]
+		tableName := record[0]
 
 		// Skip system tables
 		if strings.HasPrefix(tableName, "dolt_") {
@@ -181,7 +245,7 @@ func (s *Service) GetTables(dbName string) ([]TableInfo, error) {
 		}
 
 		// Parse row count
-		if rowCountStr := parts[1]; rowCountStr != "" {
+		if rowCountStr := record[1]; rowCountStr != "" {
 			if parsed, err := strconv.Atoi(rowCountStr); err == nil {
 				tableInfo.RowCount = parsed
 			}
@@ -289,61 +353,249 @@ func (s *Service) GetCommitHistory(dbName string, limit int) ([]CommitInfo, erro
 		return nil, fmt.Errorf("database '%s' not found or invalid", dbName)
 	}
 
-	args := []string{"log", "--oneline"}
+	// Use dolt_log system table for reliable commit data
+	query := "SELECT commit_hash, message, committer, email, date FROM dolt_log ORDER BY date DESC"
 	if limit > 0 {
-		args = append(args, "-n", fmt.Sprintf("%d", limit))
+		query += fmt.Sprintf(" LIMIT %d", limit)
 	}
 
-	cmd := exec.Command("dolt", args...)
+	cmd := exec.Command("dolt", "sql", "-q", query, "-r", "csv")
 	cmd.Dir = dbPath
 	output, err := cmd.CombinedOutput()
 	if err != nil {
 		return nil, fmt.Errorf("failed to get commit history: %s", output)
 	}
 
+	// Parse CSV output properly
+	reader := csv.NewReader(strings.NewReader(string(output)))
+	records, err := reader.ReadAll()
+	if err != nil {
+		return nil, fmt.Errorf("failed to parse CSV output: %v", err)
+	}
+
 	var commits []CommitInfo
-	lines := strings.Split(strings.TrimSpace(string(output)), "\n")
-
-	for _, line := range lines {
-		line = strings.TrimSpace(line)
-		if line == "" {
+	for i, record := range records {
+		if i == 0 { // Skip CSV header
 			continue
 		}
 
-		// Parse commit line (format: hash (HEAD -> main) message or hash message)
-		parts := strings.SplitN(line, " ", 2)
-		if len(parts) < 2 {
+		if len(record) < 5 {
 			continue
-		}
-
-		hash := parts[0]
-		message := parts[1]
-
-		// Remove branch info like "(HEAD -> main)" from message
-		if strings.Contains(message, ")") && strings.Contains(message, "(") {
-			// Find the closing parenthesis and extract message after it
-			closingParen := strings.Index(message, ")")
-			if closingParen >= 0 && closingParen+2 < len(message) {
-				message = strings.TrimSpace(message[closingParen+1:])
-			}
 		}
 
 		commit := CommitInfo{
-			Hash:    hash,
-			Message: message,
-		}
-
-		// Get detailed commit info
-		if details, err := s.getCommitDetails(dbPath, parts[0]); err == nil {
-			commit.Author = details.Author
-			commit.Email = details.Email
-			commit.Date = details.Date
+			Hash:    record[0],
+			Message: record[1],
+			Author:  record[2],
+			Email:   record[3],
+			Date:    record[4],
 		}
 
 		commits = append(commits, commit)
 	}
 
 	return commits, nil
+}
+
+// GetBranches returns all branches for a database
+func (s *Service) GetBranches(dbName string) ([]BranchInfo, error) {
+	dbPath := filepath.Join(s.dataPath, dbName)
+
+	if !s.isDoltDatabase(dbPath) {
+		return nil, fmt.Errorf("database '%s' not found or invalid", dbName)
+	}
+
+	// Use dolt_branches system table for reliable branch data
+	query := "SELECT name, hash FROM dolt_branches"
+
+	cmd := exec.Command("dolt", "sql", "-q", query, "-r", "csv")
+	cmd.Dir = dbPath
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		return nil, fmt.Errorf("failed to get branches: %s", output)
+	}
+
+	// Parse CSV output properly
+	reader := csv.NewReader(strings.NewReader(string(output)))
+	records, err := reader.ReadAll()
+	if err != nil {
+		return nil, fmt.Errorf("failed to parse CSV output: %v", err)
+	}
+
+	// Get current branch name
+	currentCmd := exec.Command("dolt", "branch", "--show-current")
+	currentCmd.Dir = dbPath
+	currentOutput, _ := currentCmd.Output()
+	currentBranch := strings.TrimSpace(string(currentOutput))
+
+	var branches []BranchInfo
+	for i, record := range records {
+		if i == 0 { // Skip CSV header
+			continue
+		}
+
+		if len(record) < 2 {
+			continue
+		}
+
+		branch := BranchInfo{
+			Name:      record[0],
+			Hash:      record[1],
+			IsCurrent: record[0] == currentBranch,
+			IsRemote:  false, // dolt_branches table shows local branches
+		}
+
+		branches = append(branches, branch)
+	}
+
+	return branches, nil
+}
+
+// GetCommitDiff returns the diff for a specific commit
+func (s *Service) GetCommitDiff(dbName, commitHash string) (*CommitChanges, error) {
+	dbPath := filepath.Join(s.dataPath, dbName)
+
+	if !s.isDoltDatabase(dbPath) {
+		return nil, fmt.Errorf("database '%s' not found or invalid", dbName)
+	}
+
+	// Get diff statistics
+	cmd := exec.Command("dolt", "diff", "--stat", commitHash+"^", commitHash)
+	cmd.Dir = dbPath
+	output, err := cmd.Output()
+	if err != nil {
+		return nil, fmt.Errorf("failed to get diff: %s", output)
+	}
+
+	changes := &CommitChanges{}
+
+	// Parse diff output for table changes
+	lines := strings.Split(strings.TrimSpace(string(output)), "\n")
+	for _, line := range lines {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+
+		// Parse table modifications, additions, deletions
+		if strings.Contains(line, "rows modified") {
+			// Extract table name and row counts
+			// This is a simplified parser - could be enhanced
+		}
+	}
+
+	return changes, nil
+}
+
+// CreateBranch creates a new branch
+func (s *Service) CreateBranch(dbName, branchName string) error {
+	dbPath := filepath.Join(s.dataPath, dbName)
+
+	if !s.isDoltDatabase(dbPath) {
+		return fmt.Errorf("database '%s' not found or invalid", dbName)
+	}
+
+	cmd := exec.Command("dolt", "branch", branchName)
+	cmd.Dir = dbPath
+	if output, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("failed to create branch: %s", output)
+	}
+
+	return nil
+}
+
+// SwitchBranch switches to a different branch
+func (s *Service) SwitchBranch(dbName, branchName string) error {
+	dbPath := filepath.Join(s.dataPath, dbName)
+
+	if !s.isDoltDatabase(dbPath) {
+		return fmt.Errorf("database '%s' not found or invalid", dbName)
+	}
+
+	cmd := exec.Command("dolt", "checkout", branchName)
+	cmd.Dir = dbPath
+	if output, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("failed to switch branch: %s", output)
+	}
+
+	return nil
+}
+
+// GetDoltStatus returns the current status of the database
+func (s *Service) GetDoltStatus(dbName string) (map[string]interface{}, error) {
+	dbPath := filepath.Join(s.dataPath, dbName)
+
+	if !s.isDoltDatabase(dbPath) {
+		return nil, fmt.Errorf("database '%s' not found or invalid", dbName)
+	}
+
+	// Use dolt_status system table for reliable status data
+	query := "SELECT table_name, staged, status FROM dolt_status"
+
+	cmd := exec.Command("dolt", "sql", "-q", query, "-r", "csv")
+	cmd.Dir = dbPath
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		// If dolt_status fails, fall back to simple check
+		return map[string]interface{}{
+			"clean":       true,
+			"modified":    []string{},
+			"added":       []string{},
+			"deleted":     []string{},
+			"has_changes": false,
+		}, nil
+	}
+
+	status := map[string]interface{}{
+		"modified": []string{},
+		"added":    []string{},
+		"deleted":  []string{},
+	}
+
+	// Parse CSV output properly
+	reader := csv.NewReader(strings.NewReader(string(output)))
+	records, err := reader.ReadAll()
+	if err != nil {
+		return map[string]interface{}{
+			"clean":       false,
+			"modified":    []string{},
+			"added":       []string{},
+			"deleted":     []string{},
+			"has_changes": false,
+		}, fmt.Errorf("failed to parse CSV output: %v", err)
+	}
+
+	hasChanges := false
+
+	for i, record := range records {
+		if i == 0 { // Skip CSV header
+			continue
+		}
+
+		if len(record) < 3 {
+			continue
+		}
+
+		tableName := record[0]
+		statusType := record[2]
+		hasChanges = true
+
+		switch statusType {
+		case "modified":
+			status["modified"] = append(status["modified"].([]string), tableName)
+		case "new table":
+			status["added"] = append(status["added"].([]string), tableName)
+		case "deleted":
+			status["deleted"] = append(status["deleted"].([]string), tableName)
+		case "renamed":
+			status["modified"] = append(status["modified"].([]string), tableName)
+		}
+	}
+
+	status["has_changes"] = hasChanges
+	status["clean"] = !hasChanges
+
+	return status, nil
 }
 
 // DeleteDatabase deletes a Dolt database
@@ -593,8 +845,198 @@ func (s *Service) InitializeDatabase(dbPath string) error {
 	return nil
 }
 
-// ServeDatabaseHTTP starts an HTTP server for a specific database to enable cloning
+// StartUserServer starts a Dolt server for a specific user
+func (s *Service) StartUserServer(username string, host string, readOnly bool) (*UserServer, error) {
+	s.serversMux.Lock()
+	defer s.serversMux.Unlock()
+
+	// Check if server already exists for this user
+	if server, exists := s.userServers[username]; exists && server.Running {
+		return server, nil
+	}
+
+	// Allocate a unique port
+	port := s.nextPort
+	s.nextPort++
+
+	// Get absolute path to user directory
+	userDir := filepath.Join(s.dataPath, username)
+	absUserDir, err := filepath.Abs(userDir)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get absolute user path: %w", err)
+	}
+
+	// Check if user directory exists
+	if _, err := os.Stat(absUserDir); os.IsNotExist(err) {
+		return nil, fmt.Errorf("user directory not found: %s", username)
+	}
+
+	// Build command with remote API flags
+	args := []string{
+		"sql-server",
+		"--host", host,
+		"--port", fmt.Sprintf("%d", port+1000), // SQL server port
+		"--remotesapi-port", fmt.Sprintf("%d", port), // Remote API port for cloning
+	}
+
+	if readOnly {
+		args = append(args, "--remotesapi-readonly")
+	}
+
+	cmd := exec.Command("dolt", args...)
+	cmd.Dir = absUserDir // Run from the user's directory
+
+	// Create log file for this user's server
+	logDir := filepath.Join(s.dataPath, "..", "logs", "user-servers")
+	os.MkdirAll(logDir, 0755)
+
+	logFile, err := os.Create(filepath.Join(logDir, fmt.Sprintf("%s.log", username)))
+	if err != nil {
+		log.Printf("Warning: Could not create log file for %s: %v", username, err)
+		cmd.Stdout = os.Stdout
+		cmd.Stderr = os.Stderr
+	} else {
+		cmd.Stdout = logFile
+		cmd.Stderr = logFile
+	}
+
+	if err := cmd.Start(); err != nil {
+		return nil, fmt.Errorf("failed to start Dolt server for user %s: %w", username, err)
+	}
+
+	// Create user server record
+	server := &UserServer{
+		Username: username,
+		Port:     port,
+		Process:  cmd,
+		Running:  true,
+	}
+
+	s.userServers[username] = server
+
+	log.Printf("🗄️  Started Dolt server for user '%s' on port %d (clone: %d, SQL: %d)",
+		username, port, port, port+1000)
+
+	// Monitor the process in a goroutine
+	go func() {
+		err := cmd.Wait()
+		s.serversMux.Lock()
+		if srv, exists := s.userServers[username]; exists {
+			srv.Running = false
+		}
+		s.serversMux.Unlock()
+
+		if logFile != nil {
+			logFile.Close()
+		}
+
+		if err != nil {
+			log.Printf("❌ Dolt server for user '%s' exited with error: %v", username, err)
+		} else {
+			log.Printf("🛑 Dolt server for user '%s' stopped", username)
+		}
+	}()
+
+	return server, nil
+}
+
+// StopUserServer stops a specific user's Dolt server
+func (s *Service) StopUserServer(username string) error {
+	s.serversMux.Lock()
+	defer s.serversMux.Unlock()
+
+	server, exists := s.userServers[username]
+	if !exists || !server.Running {
+		return nil // Already stopped or doesn't exist
+	}
+
+	// Try graceful shutdown first
+	if err := server.Process.Process.Signal(os.Interrupt); err != nil {
+		// Force kill if graceful shutdown fails
+		if killErr := server.Process.Process.Kill(); killErr != nil {
+			return fmt.Errorf("failed to stop Dolt server for user %s: %w", username, killErr)
+		}
+	}
+
+	// Wait for process to exit (with timeout)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	done := make(chan error, 1)
+	go func() {
+		done <- server.Process.Wait()
+	}()
+
+	select {
+	case <-ctx.Done():
+		// Timeout - force kill
+		server.Process.Process.Kill()
+		server.Process.Wait()
+	case <-done:
+		// Process exited gracefully
+	}
+
+	server.Running = false
+	delete(s.userServers, username)
+
+	return nil
+}
+
+// StopAllUserServers stops all running user servers
+func (s *Service) StopAllUserServers() error {
+	s.serversMux.RLock()
+	usernames := make([]string, 0, len(s.userServers))
+	for username := range s.userServers {
+		usernames = append(usernames, username)
+	}
+	s.serversMux.RUnlock()
+
+	var errors []string
+	for _, username := range usernames {
+		if err := s.StopUserServer(username); err != nil {
+			errors = append(errors, err.Error())
+		}
+	}
+
+	if len(errors) > 0 {
+		return fmt.Errorf("failed to stop some user servers: %s", strings.Join(errors, "; "))
+	}
+
+	return nil
+}
+
+// GetUserServer returns the server info for a user, starting it if needed
+func (s *Service) GetUserServer(username string, host string, readOnly bool) (*UserServer, error) {
+	s.serversMux.RLock()
+	if server, exists := s.userServers[username]; exists && server.Running {
+		s.serversMux.RUnlock()
+		return server, nil
+	}
+	s.serversMux.RUnlock()
+
+	// Start the server if it doesn't exist or isn't running
+	return s.StartUserServer(username, host, readOnly)
+}
+
+// ListRunningUsers returns a list of users with running servers
+func (s *Service) ListRunningUsers() []string {
+	s.serversMux.RLock()
+	defer s.serversMux.RUnlock()
+
+	var running []string
+	for username, server := range s.userServers {
+		if server.Running {
+			running = append(running, username)
+		}
+	}
+	return running
+}
+
+// ServeDatabaseHTTP starts an HTTP server for a specific database to enable cloning (deprecated)
+// Use StartRemoteAPIServer instead for proper clone support
 func (s *Service) ServeDatabaseHTTP(dbPath string, port int) error {
+	log.Printf("⚠️  ServeDatabaseHTTP is deprecated. Use StartRemoteAPIServer for clone operations.")
+
 	fullPath := filepath.Join(s.dataPath, dbPath)
 
 	// Ensure it's a proper Dolt repository
@@ -602,7 +1044,7 @@ func (s *Service) ServeDatabaseHTTP(dbPath string, port int) error {
 		return err
 	}
 
-	// Start dolt sql-server for HTTP access
+	// Start dolt sql-server for SQL access (not for cloning)
 	cmd := exec.Command("dolt", "sql-server", "--host", "0.0.0.0", "--port", fmt.Sprintf("%d", port))
 	cmd.Dir = fullPath
 
@@ -628,7 +1070,7 @@ func (s *Service) ValidateCloneAccess(dbPath string, username string, isPublic b
 }
 
 // GetCloneInfo generates clone URLs and information for a database
-func (s *Service) GetCloneInfo(dbPath string, serverHost string, isPublic bool) *CloneInfo {
+func (s *Service) GetCloneInfo(dbPath string, serverHost string, webServerPort int, isPublic bool) *CloneInfo {
 	parts := strings.Split(dbPath, "/")
 	if len(parts) != 2 {
 		return nil
@@ -637,9 +1079,37 @@ func (s *Service) GetCloneInfo(dbPath string, serverHost string, isPublic bool) 
 	owner := parts[0]
 	database := parts[1]
 
-	// Generate clone URLs
-	httpsUrl := fmt.Sprintf("https://%s/users/%s/%s.git", serverHost, owner, database)
-	httpUrl := fmt.Sprintf("http://%s/users/%s/%s.git", serverHost, owner, database)
+	// Try to get the user server port for direct access
+	s.serversMux.RLock()
+	var directPort int
+	if server, exists := s.userServers[owner]; exists && server.Running {
+		directPort = server.Port
+	}
+	s.serversMux.RUnlock()
+
+	var httpUrl, httpsUrl string
+
+	// If user server is running, provide direct port access (for development)
+	// Otherwise, provide reverse proxy URLs (for production with Caddy)
+	if directPort > 0 {
+		httpUrl = fmt.Sprintf("http://%s:%d/%s", serverHost, directPort, database)
+		httpsUrl = fmt.Sprintf("https://%s:%d/%s", serverHost, directPort, database)
+	} else {
+		// Fallback to reverse proxy URLs
+		if webServerPort != 80 {
+			httpUrl = fmt.Sprintf("http://%s:%d/clone/%s/%s", serverHost, webServerPort, owner, database)
+		} else {
+			httpUrl = fmt.Sprintf("http://%s/clone/%s/%s", serverHost, owner, database)
+		}
+
+		if webServerPort != 443 {
+			httpsUrl = fmt.Sprintf("https://%s:%d/clone/%s/%s", serverHost, webServerPort, owner, database)
+		} else {
+			httpsUrl = fmt.Sprintf("https://%s/clone/%s/%s", serverHost, owner, database)
+		}
+	}
+
+	// For SSH, we'll need to implement SSH proxy later
 	sshUrl := fmt.Sprintf("dolt@%s:%s/%s", serverHost, owner, database)
 
 	return &CloneInfo{
@@ -707,13 +1177,20 @@ func (s *Service) getCurrentBranch(dbPath string) (string, error) {
 }
 
 func (s *Service) getLastCommit(dbPath string) (string, error) {
-	cmd := exec.Command("dolt", "log", "-1", "--oneline")
+	cmd := exec.Command("dolt", "sql", "-q", "SELECT CONCAT(SUBSTRING(commit_hash, 1, 8), ' ', message) FROM dolt_log ORDER BY date DESC LIMIT 1", "-r", "csv")
 	cmd.Dir = dbPath
 	output, err := cmd.Output()
 	if err != nil {
 		return "", err
 	}
-	line := strings.TrimSpace(string(output))
+
+	lines := strings.Split(strings.TrimSpace(string(output)), "\n")
+	if len(lines) < 2 {
+		return "No commits", nil
+	}
+
+	// Skip CSV header and get first commit line
+	line := strings.Trim(lines[1], `"`)
 	if line == "" {
 		return "No commits", nil
 	}
@@ -776,4 +1253,16 @@ func (s *Service) getCommitDetails(dbPath, hash string) (*CommitInfo, error) {
 		Email:  parts[1],
 		Date:   parts[2],
 	}, nil
+}
+
+// hasUncommittedChanges checks if database has uncommitted changes
+func (s *Service) hasUncommittedChanges(dbPath string) (bool, error) {
+	cmd := exec.Command("dolt", "status", "--porcelain")
+	cmd.Dir = dbPath
+	output, err := cmd.Output()
+	if err != nil {
+		return false, err
+	}
+
+	return len(strings.TrimSpace(string(output))) > 0, nil
 }

@@ -3,7 +3,9 @@ package web
 import (
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -49,8 +51,11 @@ func (s *Service) SetupRoutes(router *gin.Engine) {
 		public.GET("/users", s.handleUsersDirectory)
 		public.GET("/users/:username", s.handleUserPage)
 		public.GET("/users/:username/:database", s.handleDatabasePage)
+		public.GET("/users/:username/:database/tables", s.handleDatabaseTablesPage)
 		public.GET("/users/:username/:database/tables/:table", s.handleTablePage)
 		public.GET("/users/:username/:database/commits", s.handleCommitsPage)
+		public.GET("/users/:username/:database/branches", s.handleDatabaseBranchesPage)
+		public.GET("/users/:username/:database/status", s.handleDatabaseStatusPage)
 		public.GET("/users/:username/:database/sql", s.handleSQLPage)
 		public.POST("/users/:username/:database/sql", s.handleSQLQuery)
 		public.GET("/login", s.handleLoginPage)
@@ -63,6 +68,8 @@ func (s *Service) SetupRoutes(router *gin.Engine) {
 			public.POST("/register", s.handleRegister)
 		}
 
+		// Clone operations now handled by Caddy - no longer needed here
+		// public.Any("/clone/*path", s.handleCloneProxy)
 	}
 
 	// API routes (require authentication)
@@ -81,6 +88,16 @@ func (s *Service) SetupRoutes(router *gin.Engine) {
 		// Commit operations
 		api.POST("/users/:username/:database/commit", s.handleCommit)
 		api.GET("/users/:username/:database/commits", s.handleListCommits)
+		api.GET("/users/:username/:database/commits/:hash", s.handleGetCommit)
+		api.GET("/users/:username/:database/commits/:hash/diff", s.handleGetCommitDiff)
+
+		// Branch operations
+		api.GET("/users/:username/:database/branches", s.handleListBranches)
+		api.POST("/users/:username/:database/branches", s.handleCreateBranch)
+		api.POST("/users/:username/:database/branches/:branch/checkout", s.handleSwitchBranch)
+
+		// Status operations
+		api.GET("/users/:username/:database/status", s.handleGetStatus)
 
 		// SQL operations
 		api.POST("/users/:username/:database/sql", s.handleExecuteSQL)
@@ -233,57 +250,35 @@ func (s *Service) handleUserPage(c *gin.Context) {
 func (s *Service) handleDatabasePage(c *gin.Context) {
 	profileUsername := c.Param("username")
 	dbName := c.Param("database")
-	currentUsername := s.getUsername(c)
-	isAuthenticated := s.isAuthenticated(c)
-	isOwnDatabase := isAuthenticated && currentUsername == profileUsername
 
-	// Check if user can access this database
-	if !s.canAccessDatabase(profileUsername, dbName, currentUsername, isAuthenticated) {
-		c.HTML(http.StatusNotFound, "base.html", gin.H{
-			"title": "Database Not Found",
-			"error": "Database not found or access denied",
-		})
-		return
+	// Redirect to tables tab by default
+	c.Redirect(http.StatusFound, fmt.Sprintf("/users/%s/%s/tables", profileUsername, dbName))
+}
+
+// getNavigationData returns common data needed for database navigation
+func (s *Service) getNavigationData(userDbPath string) (gin.H, error) {
+	tables, _ := s.dolt.GetTables(userDbPath)
+	commits, _ := s.dolt.GetCommitHistory(userDbPath, 50)
+	branches, _ := s.dolt.GetBranches(userDbPath)
+	status, _ := s.dolt.GetDoltStatus(userDbPath)
+
+	// Get current branch
+	currentBranch := "main"
+	for _, branch := range branches {
+		if branch.IsCurrent {
+			currentBranch = branch.Name
+			break
+		}
 	}
 
-	// Construct user-prefixed database path
-	userDbPath := profileUsername + "/" + dbName
-
-	// Get tables
-	tables, err := s.dolt.GetTables(userDbPath)
-	if err != nil {
-		c.HTML(http.StatusNotFound, "base.html", gin.H{
-			"title": "Database Not Found",
-			"error": "Database not found: " + err.Error(),
-		})
-		return
-	}
-
-	// Get recent commits
-	commits, err := s.dolt.GetCommitHistory(userDbPath, 10)
-	if err != nil {
-		commits = []dolt.CommitInfo{} // Empty if error
-	}
-
-	// Generate clone information
-	serverHost := c.Request.Host
-	isPublic := true // TODO: Add proper public/private database detection
-	cloneInfo := s.dolt.GetCloneInfo(userDbPath, serverHost, isPublic)
-
-	c.HTML(http.StatusOK, "database.html", gin.H{
-		"title": dbName + " - " + profileUsername + " - Doltejo",
-		"database": gin.H{
-			"name":        dbName,
-			"description": "Dolt database",
-			"owner":       profileUsername,
-		},
-		"tables":        tables,
-		"commits":       commits,
-		"authenticated": isAuthenticated,
-		"username":      currentUsername,
-		"is_own_db":     isOwnDatabase,
-		"clone_info":    cloneInfo,
-	})
+	return gin.H{
+		"tables":         tables,
+		"commits":        commits,
+		"branches":       branches,
+		"status":         status,
+		"current_branch": currentBranch,
+		"has_changes":    status["has_changes"],
+	}, nil
 }
 
 func (s *Service) handleTablePage(c *gin.Context) {
@@ -343,22 +338,37 @@ func (s *Service) handleCommitsPage(c *gin.Context) {
 	// Construct user-prefixed database path
 	userDbPath := profileUsername + "/" + dbName
 
-	// Get commit history
-	commits, err := s.dolt.GetCommitHistory(userDbPath, 50)
+	// Get navigation data
+	navData, err := s.getNavigationData(userDbPath)
 	if err != nil {
 		c.HTML(http.StatusInternalServerError, "base.html", gin.H{
 			"title": "Error",
-			"error": "Failed to load commit history",
+			"error": "Failed to load database information",
 		})
 		return
 	}
 
-	c.HTML(http.StatusOK, "commits.html", gin.H{
-		"title":          "Commits - " + dbName + " - " + profileUsername + " - Doltejo",
-		"database":       dbName,
-		"database_owner": profileUsername,
-		"commits":        commits,
-		"owner":          profileUsername,
+	// Generate clone information
+	serverHost := strings.Split(c.Request.Host, ":")[0]
+	webServerPort := s.config.Server.Port
+	isPublic := true
+	cloneInfo := s.dolt.GetCloneInfo(userDbPath, serverHost, webServerPort, isPublic)
+
+	c.HTML(http.StatusOK, "database.html", gin.H{
+		"title": "Commits - " + dbName + " - " + profileUsername + " - Doltejo",
+		"database": gin.H{
+			"name":        dbName,
+			"owner":       profileUsername,
+			"branch":      navData["current_branch"],
+			"has_changes": navData["has_changes"],
+		},
+		"tables":        navData["tables"],
+		"commits":       navData["commits"],
+		"branches":      navData["branches"],
+		"authenticated": isAuthenticated,
+		"username":      currentUsername,
+		"active_tab":    "commits",
+		"clone_info":    cloneInfo,
 	})
 }
 
@@ -773,8 +783,12 @@ func (s *Service) getUserDatabasesFromFilesystem(username string, showPrivate bo
 	var databases []map[string]interface{}
 	for _, entry := range entries {
 		if entry.IsDir() {
-			// Each subdirectory is a database
 			dbName := entry.Name()
+
+			// Use utility function to validate database
+			if !s.isValidDoltDatabase(userDbDir, dbName) {
+				continue
+			}
 
 			// For now, treat all databases as public
 			// Later we can add private database detection based on file or metadata
@@ -787,6 +801,43 @@ func (s *Service) getUserDatabasesFromFilesystem(username string, showPrivate bo
 	}
 
 	return databases, nil
+}
+
+// isValidDoltDatabase checks if a directory is a valid Dolt database
+func (s *Service) isValidDoltDatabase(userDbDir, dbName string) bool {
+	// Skip Dolt's internal directories
+	if dbName == ".dolt" || dbName == ".doltcfg" {
+		return false
+	}
+
+	// Check if this directory is actually a Dolt database
+	// A valid Dolt database should have a .dolt subdirectory
+	dbPath := filepath.Join(userDbDir, dbName)
+	doltMetaPath := filepath.Join(dbPath, ".dolt")
+	if _, err := os.Stat(doltMetaPath); os.IsNotExist(err) {
+		// Not a valid Dolt database
+		return false
+	}
+
+	return true
+}
+
+// countUserDatabases counts valid Dolt databases for a user
+func (s *Service) countUserDatabases(username string) int {
+	userDbDir := "./data/databases/" + username
+	entries, err := os.ReadDir(userDbDir)
+	if err != nil {
+		return 0
+	}
+
+	count := 0
+	for _, entry := range entries {
+		if entry.IsDir() && s.isValidDoltDatabase(userDbDir, entry.Name()) {
+			count++
+		}
+	}
+
+	return count
 }
 
 // getAllUsers gets all users from the database
@@ -806,16 +857,8 @@ func (s *Service) getAllUsers() ([]map[string]interface{}, error) {
 			return nil, fmt.Errorf("failed to scan user: %w", err)
 		}
 
-		// Get database count for this user
-		dbCount := 0
-		userDbDir := "./data/databases/" + username
-		if entries, err := os.ReadDir(userDbDir); err == nil {
-			for _, entry := range entries {
-				if entry.IsDir() {
-					dbCount++
-				}
-			}
-		}
+		// Get database count for this user using utility function
+		dbCount := s.countUserDatabases(username)
 
 		users = append(users, map[string]interface{}{
 			"username": username,
@@ -828,9 +871,321 @@ func (s *Service) getAllUsers() ([]map[string]interface{}, error) {
 	return users, nil
 }
 
+// handleListBranches returns all branches for a database
+func (s *Service) handleListBranches(c *gin.Context) {
+	profileUsername := c.Param("username")
+	dbName := c.Param("database")
+	currentUsername := s.getUsername(c)
+	isAuthenticated := s.isAuthenticated(c)
+
+	// Check if user can access this database
+	if !s.canAccessDatabase(profileUsername, dbName, currentUsername, isAuthenticated) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Access denied"})
+		return
+	}
+
+	userDbPath := profileUsername + "/" + dbName
+	branches, err := s.dolt.GetBranches(userDbPath)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("Failed to get branches: %v", err)})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"branches": branches})
+}
+
+// handleCreateBranch creates a new branch
+func (s *Service) handleCreateBranch(c *gin.Context) {
+	profileUsername := c.Param("username")
+	dbName := c.Param("database")
+	currentUsername := s.getUsername(c)
+	isAuthenticated := s.isAuthenticated(c)
+
+	// Check if user can access this database
+	if !s.canAccessDatabase(profileUsername, dbName, currentUsername, isAuthenticated) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Access denied"})
+		return
+	}
+
+	var req struct {
+		Name string `json:"name" binding:"required"`
+	}
+
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request: " + err.Error()})
+		return
+	}
+
+	userDbPath := profileUsername + "/" + dbName
+	if err := s.dolt.CreateBranch(userDbPath, req.Name); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("Failed to create branch: %v", err)})
+		return
+	}
+
+	c.JSON(http.StatusCreated, gin.H{"message": "Branch created successfully", "branch": req.Name})
+}
+
+// handleSwitchBranch switches to a different branch
+func (s *Service) handleSwitchBranch(c *gin.Context) {
+	profileUsername := c.Param("username")
+	dbName := c.Param("database")
+	branchName := c.Param("branch")
+	currentUsername := s.getUsername(c)
+	isAuthenticated := s.isAuthenticated(c)
+
+	// Check if user can access this database
+	if !s.canAccessDatabase(profileUsername, dbName, currentUsername, isAuthenticated) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Access denied"})
+		return
+	}
+
+	userDbPath := profileUsername + "/" + dbName
+	if err := s.dolt.SwitchBranch(userDbPath, branchName); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("Failed to switch branch: %v", err)})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"message": "Switched to branch", "branch": branchName})
+}
+
+// handleGetStatus returns the current status of the database
+func (s *Service) handleGetStatus(c *gin.Context) {
+	profileUsername := c.Param("username")
+	dbName := c.Param("database")
+	currentUsername := s.getUsername(c)
+	isAuthenticated := s.isAuthenticated(c)
+
+	// Check if user can access this database
+	if !s.canAccessDatabase(profileUsername, dbName, currentUsername, isAuthenticated) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Access denied"})
+		return
+	}
+
+	userDbPath := profileUsername + "/" + dbName
+	status, err := s.dolt.GetDoltStatus(userDbPath)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("Failed to get status: %v", err)})
+		return
+	}
+
+	c.JSON(http.StatusOK, status)
+}
+
+// handleGetCommit returns detailed information about a specific commit
+func (s *Service) handleGetCommit(c *gin.Context) {
+	profileUsername := c.Param("username")
+	dbName := c.Param("database")
+	currentUsername := s.getUsername(c)
+	isAuthenticated := s.isAuthenticated(c)
+
+	// Check if user can access this database
+	if !s.canAccessDatabase(profileUsername, dbName, currentUsername, isAuthenticated) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Access denied"})
+		return
+	}
+
+	userDbPath := profileUsername + "/" + dbName
+
+	// Get commit details
+	commits, err := s.dolt.GetCommitHistory(userDbPath, 1)
+	if err != nil || len(commits) == 0 {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Commit not found"})
+		return
+	}
+
+	commit := commits[0]
+	c.JSON(http.StatusOK, gin.H{"commit": commit})
+}
+
+// handleGetCommitDiff returns the diff for a specific commit
+func (s *Service) handleGetCommitDiff(c *gin.Context) {
+	profileUsername := c.Param("username")
+	dbName := c.Param("database")
+	commitHash := c.Param("hash")
+	currentUsername := s.getUsername(c)
+	isAuthenticated := s.isAuthenticated(c)
+
+	// Check if user can access this database
+	if !s.canAccessDatabase(profileUsername, dbName, currentUsername, isAuthenticated) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Access denied"})
+		return
+	}
+
+	userDbPath := profileUsername + "/" + dbName
+	diff, err := s.dolt.GetCommitDiff(userDbPath, commitHash)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("Failed to get diff: %v", err)})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"diff": diff})
+}
+
+// handleDatabaseTablesPage handles the tables tab view
+func (s *Service) handleDatabaseTablesPage(c *gin.Context) {
+	profileUsername := c.Param("username")
+	dbName := c.Param("database")
+	currentUsername := s.getUsername(c)
+	isAuthenticated := s.isAuthenticated(c)
+
+	// Check if user can access this database
+	if !s.canAccessDatabase(profileUsername, dbName, currentUsername, isAuthenticated) {
+		c.HTML(http.StatusNotFound, "base.html", gin.H{
+			"title": "Database Not Found",
+			"error": "Database not found or access denied",
+		})
+		return
+	}
+
+	userDbPath := profileUsername + "/" + dbName
+	// Get navigation data
+	navData, err := s.getNavigationData(userDbPath)
+	if err != nil {
+		c.HTML(http.StatusInternalServerError, "base.html", gin.H{
+			"title": "Error",
+			"error": "Failed to load database information",
+		})
+		return
+	}
+
+	// Generate clone information
+	serverHost := strings.Split(c.Request.Host, ":")[0]
+	webServerPort := s.config.Server.Port
+	isPublic := true
+	cloneInfo := s.dolt.GetCloneInfo(userDbPath, serverHost, webServerPort, isPublic)
+
+	c.HTML(http.StatusOK, "database.html", gin.H{
+		"title": dbName + " - Tables - " + profileUsername + " - Doltejo",
+		"database": gin.H{
+			"name":        dbName,
+			"owner":       profileUsername,
+			"branch":      navData["current_branch"],
+			"has_changes": navData["has_changes"],
+		},
+		"tables":        navData["tables"],
+		"commits":       navData["commits"],
+		"branches":      navData["branches"],
+		"authenticated": isAuthenticated,
+		"username":      currentUsername,
+		"active_tab":    "tables",
+		"clone_info":    cloneInfo,
+	})
+}
+
+// handleDatabaseBranchesPage handles the branches tab view
+func (s *Service) handleDatabaseBranchesPage(c *gin.Context) {
+	profileUsername := c.Param("username")
+	dbName := c.Param("database")
+	currentUsername := s.getUsername(c)
+	isAuthenticated := s.isAuthenticated(c)
+
+	// Check if user can access this database
+	if !s.canAccessDatabase(profileUsername, dbName, currentUsername, isAuthenticated) {
+		c.HTML(http.StatusNotFound, "base.html", gin.H{
+			"title": "Database Not Found",
+			"error": "Database not found or access denied",
+		})
+		return
+	}
+
+	userDbPath := profileUsername + "/" + dbName
+
+	// Get navigation data
+	navData, err := s.getNavigationData(userDbPath)
+	if err != nil {
+		c.HTML(http.StatusInternalServerError, "base.html", gin.H{
+			"title": "Error",
+			"error": "Failed to load database information",
+		})
+		return
+	}
+
+	c.HTML(http.StatusOK, "database.html", gin.H{
+		"title": dbName + " - Branches - " + profileUsername + " - Doltejo",
+		"database": gin.H{
+			"name":        dbName,
+			"owner":       profileUsername,
+			"branch":      navData["current_branch"],
+			"has_changes": navData["has_changes"],
+		},
+		"tables":        navData["tables"],
+		"commits":       navData["commits"],
+		"branches":      navData["branches"],
+		"authenticated": isAuthenticated,
+		"username":      currentUsername,
+		"active_tab":    "branches",
+	})
+}
+
+// handleDatabaseStatusPage handles the status tab view
+func (s *Service) handleDatabaseStatusPage(c *gin.Context) {
+	profileUsername := c.Param("username")
+	dbName := c.Param("database")
+	currentUsername := s.getUsername(c)
+	isAuthenticated := s.isAuthenticated(c)
+
+	// Check if user can access this database
+	if !s.canAccessDatabase(profileUsername, dbName, currentUsername, isAuthenticated) {
+		c.HTML(http.StatusNotFound, "base.html", gin.H{
+			"title": "Database Not Found",
+			"error": "Database not found or access denied",
+		})
+		return
+	}
+
+	userDbPath := profileUsername + "/" + dbName
+
+	// Get navigation data
+	navData, err := s.getNavigationData(userDbPath)
+	if err != nil {
+		c.HTML(http.StatusInternalServerError, "base.html", gin.H{
+			"title": "Error",
+			"error": "Failed to load database information",
+		})
+		return
+	}
+
+	// Get last commit hash if available
+	lastCommit := ""
+	if commits, ok := navData["commits"].([]dolt.CommitInfo); ok && len(commits) > 0 {
+		lastCommit = commits[0].Hash[:8]
+	}
+
+	c.HTML(http.StatusOK, "database.html", gin.H{
+		"title": dbName + " - Status - " + profileUsername + " - Doltejo",
+		"database": gin.H{
+			"name":        dbName,
+			"owner":       profileUsername,
+			"branch":      navData["current_branch"],
+			"has_changes": navData["has_changes"],
+			"last_commit": lastCommit,
+		},
+		"status":        navData["status"],
+		"tables":        navData["tables"],
+		"commits":       navData["commits"],
+		"branches":      navData["branches"],
+		"authenticated": isAuthenticated,
+		"username":      currentUsername,
+		"active_tab":    "status",
+	})
+}
+
 // executeSQL wraps the Dolt service ExecuteSQL method
 func (s *Service) executeSQL(dbName, query string, isAuthenticated bool) ([]map[string]interface{}, error) {
 	return s.dolt.ExecuteSQL(dbName, query, isAuthenticated)
+}
+
+// Clone operations now handled by separate HTTP/2 proxy server
+// Gin framework is incompatible with gRPC over HTTP/2 that Dolt requires
+// The clone proxy server bypasses Gin entirely for proper gRPC support
+
+// mustParseURL is a helper function that panics if URL parsing fails
+func mustParseURL(rawURL string) *url.URL {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		panic(err)
+	}
+	return u
 }
 
 // authMiddleware validates JWT tokens and sets user context

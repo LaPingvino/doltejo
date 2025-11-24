@@ -44,13 +44,23 @@ type User struct {
 
 // DoltConfig contains Dolt-specific settings
 type DoltConfig struct {
-	DataPath            string        `yaml:"data_path"`
-	DefaultTimeout      time.Duration `yaml:"default_timeout"`
-	AnonymousTimeout    time.Duration `yaml:"anonymous_timeout"`
-	MaxQueryLength      int           `yaml:"max_query_length"`
-	EnableLogging       bool          `yaml:"enable_logging"`
-	SecurityLogPath     string        `yaml:"security_log_path"`
-	WorkingAreaChecking bool          `yaml:"working_area_checking"`
+	DataPath            string           `yaml:"data_path"`
+	DefaultTimeout      time.Duration    `yaml:"default_timeout"`
+	AnonymousTimeout    time.Duration    `yaml:"anonymous_timeout"`
+	MaxQueryLength      int              `yaml:"max_query_length"`
+	EnableLogging       bool             `yaml:"enable_logging"`
+	SecurityLogPath     string           `yaml:"security_log_path"`
+	WorkingAreaChecking bool             `yaml:"working_area_checking"`
+	RemoteAPI           DoltRemoteConfig `yaml:"remote_api"`
+}
+
+// DoltRemoteConfig contains settings for Dolt remote API server (for clone operations)
+type DoltRemoteConfig struct {
+	Enabled   bool   `yaml:"enabled"`
+	Port      int    `yaml:"port"`
+	Host      string `yaml:"host"`
+	ReadOnly  bool   `yaml:"read_only"`
+	ConfigDir string `yaml:"config_dir"`
 }
 
 // DefaultConfig returns a config with sensible defaults
@@ -86,6 +96,13 @@ func DefaultConfig() *Config {
 			EnableLogging:       true,
 			SecurityLogPath:     "./logs/security.log",
 			WorkingAreaChecking: true,
+			RemoteAPI: DoltRemoteConfig{
+				Enabled:   true,
+				Port:      50051,
+				Host:      "0.0.0.0",
+				ReadOnly:  false,
+				ConfigDir: "./data/dolt-config",
+			},
 		},
 	}
 }
@@ -244,6 +261,12 @@ dolt:
   enable_logging: true
   security_log_path: "./logs/security.log"
   working_area_checking: true
+  remote_api:
+    enabled: true
+    port: 50051
+    host: "0.0.0.0"
+    read_only: false
+    config_dir: "./data/dolt-config"
 `
 
 	return os.WriteFile(filename, []byte(exampleYAML), 0600)

@@ -1,114 +1,202 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{{.title}}</title>
-    <link href="https://cdn.jsdelivr.net/npm/tailwindcss@2.2.19/dist/tailwind.min.css" rel="stylesheet">
-    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
-    <style>
-        .doltejo-gradient {
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-        }
-        .tab-active {
-            border-bottom: 2px solid #667eea;
-            color: #667eea;
-        }
-    </style>
-</head>
-<body class="bg-gray-50 font-sans">
-    <!-- Header -->
-    <nav class="bg-white shadow-sm border-b">
-        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-            <div class="flex justify-between h-16">
-                <div class="flex items-center space-x-4">
-                    <a href="/" class="flex items-center text-blue-600 hover:text-blue-700">
-                        <i class="fas fa-database text-xl mr-2"></i>
-                        Doltejo
-                    </a>
-                    <span class="text-gray-300">/</span>
-                    <h1 class="text-xl font-semibold text-gray-900">{{.database.name}}</h1>
-                </div>
-                <div class="flex items-center space-x-4">
-                    {{if .authenticated}}
-                        <a href="/dashboard" class="text-gray-600 hover:text-gray-700">
+    <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <title>{{.title}}</title>
+        <link
+            href="https://cdn.jsdelivr.net/npm/tailwindcss@2.2.19/dist/tailwind.min.css"
+            rel="stylesheet"
+        />
+        <link
+            href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css"
+            rel="stylesheet"
+        />
+        <style>
+            .doltejo-gradient {
+                background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            }
+            .tab-active {
+                border-bottom: 2px solid #667eea;
+                color: #667eea;
+            }
+        </style>
+    </head>
+    <body class="bg-gray-50 font-sans">
+        <!-- Header -->
+        <nav class="bg-white shadow-sm border-b">
+            <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+                <div class="flex justify-between h-16">
+                    <div class="flex items-center space-x-4">
+                        <a
+                            href="/"
+                            class="flex items-center text-blue-600 hover:text-blue-700"
+                        >
+                            <i class="fas fa-database text-xl mr-2"></i>
+                            Doltejo
+                        </a>
+                        <span class="text-gray-300">/</span>
+                        <h1 class="text-xl font-semibold text-gray-900">
+                            {{.database.name}}
+                        </h1>
+                    </div>
+                    <div class="flex items-center space-x-4">
+                        {{if .authenticated}}
+                        <a
+                            href="/dashboard"
+                            class="text-gray-600 hover:text-gray-700"
+                        >
                             <i class="fas fa-tachometer-alt mr-1"></i>Dashboard
                         </a>
                         <div class="flex items-center space-x-2">
                             <span class="text-sm text-gray-600">
                                 <i class="fas fa-user mr-1"></i>{{.username}}
                             </span>
-                            <a href="/logout" class="text-red-600 hover:text-red-700 text-sm">
+                            <a
+                                href="/logout"
+                                class="text-red-600 hover:text-red-700 text-sm"
+                            >
                                 <i class="fas fa-sign-out-alt mr-1"></i>Logout
                             </a>
                         </div>
-                    {{else}}
-                        <a href="/login" class="bg-blue-600 hover:bg-blue-700 text-white px-3 py-1 rounded-md text-sm">
+                        {{else}}
+                        <a
+                            href="/login"
+                            class="bg-blue-600 hover:bg-blue-700 text-white px-3 py-1 rounded-md text-sm"
+                        >
                             <i class="fas fa-sign-in-alt mr-1"></i>Login
                         </a>
-                    {{end}}
-                    <button class="bg-green-600 hover:bg-green-700 text-white px-3 py-1 rounded-md text-sm">
-                        <i class="fas fa-download mr-1"></i>Clone
-                    </button>
-                </div>
-            </div>
-        </div>
-    </nav>
-
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
-        <!-- Database Info -->
-        <div class="bg-white rounded-lg shadow-sm mb-6 p-6">
-            <div class="flex items-center justify-between">
-                <div>
-                    <h2 class="text-2xl font-bold text-gray-900">{{.database.name}}</h2>
-                    <p class="text-gray-600 mt-1">{{.database.description}}</p>
-                </div>
-                <div class="text-right">
-                    <div class="text-sm text-gray-500">
-                        <div></div><i class="fas fa-table mr-1"></i>{{len .tables}} tables</div>
-                        <div><i class="fas fa-code-branch mr-1"></i>{{len .commits}} commits</div>
+                        {{end}}
                     </div>
                 </div>
             </div>
-        </div>
+        </nav>
 
-        <!-- Tabs -->
-        <div class="bg-white rounded-lg shadow-sm" x-data="{ activeTab: 'tables' }">
-            <div class="border-b border-gray-200">
-                <nav class="flex space-x-8 px-6" aria-label="Tabs">
-                    <button @click="activeTab = 'tables'"
-                            :class="activeTab === 'tables' ? 'tab-active' : 'text-gray-500 hover:text-gray-700'"
-                            class="py-4 px-1 font-medium text-sm">
-                        <i class="fas fa-table mr-1"></i>Tables
-                    </button>
-                    <button @click="activeTab = 'commits'"
-                            :class="activeTab === 'commits' ? 'tab-active' : 'text-gray-500 hover:text-gray-700'"
-                            class="py-4 px-1 font-medium text-sm">
-                        <i class="fas fa-code-branch mr-1"></i>Commits
-                    </button>
-                </nav>
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
+            <!-- Database Info -->
+            <div class="bg-white rounded-lg shadow-sm mb-6 p-6">
+                <div class="flex items-center justify-between">
+                    <div>
+                        <h2 class="text-2xl font-bold text-gray-900">
+                            {{.database.name}}
+                        </h2>
+                        <p class="text-gray-600 mt-1">
+                            {{.database.description}}
+                        </p>
+                    </div>
+                    <div class="text-right">
+                        <div class="text-sm text-gray-500 space-y-1">
+                            <div>
+                                <i class="fas fa-table mr-1"></i>{{if .tables}}{{len .tables}}{{else}}0{{end}}
+                                tables
+                            </div>
+                            <div>
+                                <i class="fas fa-code-branch mr-1"></i>{{if .commits}}{{len .commits}}{{else}}0{{end}} commits
+                            </div>
+                            <div>
+                                <i class="fas fa-code-branch mr-1"></i
+                                >{{.database.branch}} branch
+                            </div>
+                            {{if .database.has_changes}}
+                            <div class="text-orange-600">
+                                <i class="fas fa-exclamation-circle mr-1"></i
+                                >Uncommitted changes
+                            </div>
+                            {{else}}
+                            <div class="text-green-600">
+                                <i class="fas fa-check-circle mr-1"></i>Working
+                                tree clean
+                            </div>
+                            {{end}}
+                        </div>
+                    </div>
+                </div>
             </div>
 
-            <!-- Tables Tab -->
-            <div x-show="activeTab === 'tables'" class="p-6">
-                {{if .tables}}
+            <!-- Tabs -->
+            <div class="bg-white rounded-lg shadow-sm">
+                <div class="border-b border-gray-200">
+                    <div class="flex justify-between items-center px-6">
+                        <nav class="flex space-x-8" aria-label="Tabs">
+                            <a
+                                href="/users/{{.database.owner}}/{{.database.name}}/tables"
+                                class="py-4 px-1 font-medium text-sm {{if eq .active_tab "tables"}}tab-active{{else}}text-gray-500 hover:text-gray-700{{end}}"
+                            >
+                                <i class="fas fa-table mr-1"></i>Tables
+                                {{if .tables}}({{len .tables}}){{else}}(0){{end}}
+                            </a>
+                            <a
+                                href="/users/{{.database.owner}}/{{.database.name}}/commits"
+                                class="py-4 px-1 font-medium text-sm {{if eq .active_tab "commits"}}tab-active{{else}}text-gray-500 hover:text-gray-700{{end}}"
+                            >
+                                <i class="fas fa-code-branch mr-1"></i>History
+                                {{if .commits}}({{len .commits}}){{else}}(0){{end}}
+                            </a>
+                            <a
+                                href="/users/{{.database.owner}}/{{.database.name}}/branches"
+                                class="py-4 px-1 font-medium text-sm {{if eq .active_tab "branches"}}tab-active{{else}}text-gray-500 hover:text-gray-700{{end}}"
+                            >
+                                <i class="fas fa-project-diagram mr-1"></i>Branches
+                                {{if .branches}}({{len .branches}}){{else}}(0){{end}}
+                            </a>
+                            <a
+                                href="/users/{{.database.owner}}/{{.database.name}}/status"
+                                class="py-4 px-1 font-medium text-sm {{if eq .active_tab "status"}}tab-active{{else}}text-gray-500 hover:text-gray-700{{end}}"
+                            >
+                                <i class="fas fa-info-circle mr-1"></i>Status
+                            </a>
+                        </nav>
+
+                        <!-- Action Buttons -->
+                        <div class="flex items-center space-x-2">
+                            <a
+                                href="/users/{{.database.owner}}/{{.database.name}}/sql"
+                                class="bg-blue-600 hover:bg-blue-700 text-white px-3 py-1 rounded-md text-sm flex items-center"
+                            >
+                                <i class="fas fa-terminal mr-1"></i>SQL
+                            </a>
+                            <button
+                                onclick="showCloneModal()"
+                                class="bg-green-600 hover:bg-green-700 text-white px-3 py-1 rounded-md text-sm flex items-center"
+                            >
+                                <i class="fas fa-download mr-1"></i>Clone
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Tables Tab -->
+                {{if or (eq .active_tab "tables") (not .active_tab)}}
+                <div class="p-6">
+                    {{if .tables}}
                     <div class="grid gap-4">
                         {{range .tables}}
-                        <div class="border border-gray-200 rounded-lg p-4 hover:shadow-md transition-shadow">
+                        <div
+                            class="border border-gray-200 rounded-lg p-4 hover:shadow-md transition-shadow"
+                        >
                             <div class="flex items-center justify-between">
                                 <div>
                                     <h3 class="font-medium text-gray-900">
-                                        <a href="/users/{{$.database.owner}}/{{$.database.name}}/tables/{{.Name}}"
-                                           class="text-blue-600 hover:text-blue-700">
-                                            <i class="fas fa-table mr-2"></i>{{.Name}}
+                                        <a
+                                            href="/users/{{$.database.owner}}/{{$.database.name}}/tables/{{.Name}}"
+                                            class="text-blue-600 hover:text-blue-700"
+                                        >
+                                            <i class="fas fa-table mr-2"></i
+                                            >{{.Name}}
                                         </a>
                                     </h3>
-                                    <p class="text-sm text-gray-500 mt-1">{{.RowCount}} rows</p>
+                                    <p class="text-sm text-gray-500 mt-1">
+                                        {{.RowCount}} rows
+                                    </p>
                                 </div>
                                 <div class="flex items-center space-x-2">
-                                    <span class="text-xs text-gray-400">{{.Schema}}</span>
-                                    <a href="/users/{{$.database.owner}}/{{$.database.name}}/tables/{{.Name}}"
-                                       class="text-blue-600 hover:text-blue-700">
+                                    <span class="text-xs text-gray-400"
+                                        >{{.Schema}}</span
+                                    >
+                                    <a
+                                        href="/users/{{$.database.owner}}/{{$.database.name}}/tables/{{.Name}}"
+                                        class="text-blue-600 hover:text-blue-700"
+                                    >
                                         <i class="fas fa-eye"></i>
                                     </a>
                                 </div>
@@ -116,195 +204,448 @@
                         </div>
                         {{end}}
                     </div>
-                {{else}}
+                    {{else}}
                     <div class="text-center py-8">
                         <i class="fas fa-table text-gray-400 text-4xl mb-4"></i>
-                        <h3 class="text-lg font-medium text-gray-900 mb-2">No tables yet</h3>
-                        <p class="text-gray-500">Create some tables to get started with your database.</p>
+                        <h3 class="text-lg font-medium text-gray-900 mb-2">
+                            No tables yet
+                        </h3>
+                        <p class="text-gray-500">
+                            Create some tables to get started with your
+                            database.
+                        </p>
                     </div>
+                    {{end}}
+                </div>
                 {{end}}
-            </div>
 
-            <!-- Commits Tab -->
-            <div x-show="activeTab === 'commits'" class="p-6">
-                {{if .commits}}
+                <!-- Commits Tab -->
+                {{if eq .active_tab "commits"}}
+                <div class="p-6">
+                    {{if .commits}}
                     <div class="space-y-4">
                         {{range .commits}}
                         <div class="border-l-4 border-blue-500 pl-4 py-2">
                             <div class="flex items-center justify-between">
                                 <div>
-                                    <p class="font-medium text-gray-900">{{.Message}}</p>
+                                    <p class="font-medium text-gray-900">
+                                        {{.Message}}
+                                    </p>
                                     <p class="text-sm text-gray-500">
-                                        <i class="fas fa-user mr-1"></i>{{.Author}}
+                                        <i class="fas fa-user mr-1"></i
+                                        >{{.Author}}
                                         <span class="mx-2">•</span>
-                                        <i class="fas fa-calendar mr-1"></i>{{.Date}}
+                                        <i class="fas fa-calendar mr-1"></i
+                                        >{{.Date}}
                                     </p>
                                 </div>
-                                <div class="text-sm text-gray-400 font-mono">
-                                    {{.Hash}}
+                                <div class="flex items-center space-x-3">
+                                    <a
+                                        href="/users/{{$.database.owner}}/{{$.database.name}}/tables?commit={{.Hash}}"
+                                        class="text-blue-600 hover:text-blue-700 text-sm"
+                                        title="View data at this commit"
+                                    >
+                                        <i class="fas fa-eye mr-1"></i>View
+                                    </a>
+                                    <code class="text-sm text-gray-400 font-mono cursor-pointer"
+                                          onclick="navigator.clipboard.writeText('{{.Hash}}'); showNotification('Commit hash copied!')">
+                                        {{.Hash}}
+                                    </code>
                                 </div>
                             </div>
                         </div>
                         {{end}}
                     </div>
-                {{else}}
+                    {{else}}
                     <div class="text-center py-8">
-                        <i class="fas fa-code-branch text-gray-400 text-4xl mb-4"></i>
-                        <h3 class="text-lg font-medium text-gray-900 mb-2">No commits yet</h3>
-                        <p class="text-gray-500">Make your first commit to start tracking changes.</p>
+                        <i
+                            class="fas fa-code-branch text-gray-400 text-4xl mb-4"
+                        ></i>
+                        <h3 class="text-lg font-medium text-gray-900 mb-2">
+                            No commits yet
+                        </h3>
+                        <p class="text-gray-500">
+                            Make your first commit to start tracking changes.
+                        </p>
                     </div>
+                    {{end}}
+                </div>
+                {{end}}
+
+                <!-- Branches Tab -->
+                {{if eq .active_tab "branches"}}
+                <div class="p-6">
+                    <div class="space-y-4">
+                        <div class="flex items-center justify-between mb-4">
+                            <h4 class="text-lg font-medium text-gray-900">
+                                <i class="fas fa-project-diagram mr-2"></i
+                                >Branches
+                            </h4>
+                            <button
+                                onclick="showCreateBranchModal()"
+                                class="bg-blue-600 hover:bg-blue-700 text-white px-3 py-1 rounded-md text-sm"
+                            >
+                                <i class="fas fa-plus mr-1"></i>New Branch
+                            </button>
+                        </div>
+
+                        <div class="space-y-2">
+                            <div
+                                class="border border-blue-200 bg-blue-50 rounded-lg p-3"
+                            >
+                                <div class="flex items-center justify-between">
+                                    <div class="flex items-center">
+                                        <i
+                                            class="fas fa-code-branch text-blue-600 mr-2"
+                                        ></i>
+                                        <span class="font-medium text-blue-900"
+                                            >{{.database.branch}}</span
+                                        >
+                                        <span
+                                            class="ml-2 bg-blue-200 text-blue-800 text-xs px-2 py-1 rounded"
+                                            >current</span
+                                        >
+                                    </div>
+                                    <div class="text-sm text-blue-700">
+                                        {{if .commits}}{{len .commits}}{{else}}0{{end}} commits
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                {{end}}
+
+                <!-- Status Tab -->
+                {{if eq .active_tab "status"}}
+                <div class="p-6">
+                    <div class="space-y-4">
+                        <h4 class="text-lg font-medium text-gray-900">
+                            <i class="fas fa-info-circle mr-2"></i>Database
+                            Status
+                        </h4>
+
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                            <!-- Working Tree Status -->
+                            <div class="bg-gray-50 rounded-lg p-4">
+                                <h5 class="font-medium text-gray-900 mb-3">
+                                    Working Tree
+                                </h5>
+                                {{if .database.has_changes}}
+                                <div
+                                    class="flex items-center text-orange-600 mb-2"
+                                >
+                                    <i
+                                        class="fas fa-exclamation-circle mr-2"
+                                    ></i>
+                                    <span>Uncommitted changes</span>
+                                </div>
+                                <div class="text-sm text-gray-600">
+                                    <p>
+                                        You have changes that haven't been
+                                        committed yet.
+                                    </p>
+                                    <button
+                                        class="mt-2 bg-orange-600 hover:bg-orange-700 text-white px-3 py-1 rounded text-sm"
+                                    >
+                                        <i class="fas fa-save mr-1"></i>Commit
+                                        Changes
+                                    </button>
+                                </div>
+                                {{else}}
+                                <div
+                                    class="flex items-center text-green-600 mb-2"
+                                >
+                                    <i class="fas fa-check-circle mr-2"></i>
+                                    <span>Working tree clean</span>
+                                </div>
+                                <div class="text-sm text-gray-600">
+                                    <p>No uncommitted changes.</p>
+                                </div>
+                                {{end}}
+                            </div>
+
+                            <!-- Database Info -->
+                            <div class="bg-gray-50 rounded-lg p-4">
+                                <h5 class="font-medium text-gray-900 mb-3">
+                                    Database Info
+                                </h5>
+                                <div class="space-y-2 text-sm">
+                                    <div class="flex justify-between">
+                                        <span class="text-gray-600"
+                                            >Current Branch:</span
+                                        >
+                                        <span class="font-medium"
+                                            >{{.database.branch}}</span
+                                        >
+                                    </div>
+                                    <div class="flex justify-between">
+                                        <span class="text-gray-600"
+                                            >Total Tables:</span
+                                        >
+                                        <span class="font-medium"
+                                            >{{len .tables}}</span
+                                        >
+                                    </div>
+                                    <div class="flex justify-between">
+                                        <span class="text-gray-600"
+                                            >Total Commits:</span
+                                        >
+                                        <span class="font-medium"
+                                            >{{len .commits}}</span
+                                        >
+                                    </div>
+                                    {{if .database.last_commit}}
+                                    <div class="flex justify-between">
+                                        <span class="text-gray-600"
+                                            >Last Commit:</span
+                                        >
+                                        <span
+                                            class="font-medium font-mono text-xs"
+                                            >{{.database.last_commit}}</span
+                                        >
+                                    </div>
+                                    {{end}}
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Dolt Commands -->
+                        <div class="bg-blue-50 rounded-lg p-4">
+                            <h5 class="font-medium text-blue-900 mb-3">
+                                <i class="fas fa-terminal mr-2"></i>Useful Dolt
+                                Commands
+                            </h5>
+                            <div
+                                class="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm"
+                            >
+                                <div>
+                                    <code
+                                        class="bg-white px-2 py-1 rounded text-blue-800"
+                                        >dolt status</code
+                                    >
+                                    <p class="text-blue-700 mt-1">
+                                        Check working tree status
+                                    </p>
+                                </div>
+                                <div>
+                                    <code
+                                        class="bg-white px-2 py-1 rounded text-blue-800"
+                                        >dolt log</code
+                                    >
+                                    <p class="text-blue-700 mt-1">
+                                        View commit history
+                                    </p>
+                                </div>
+                                <div>
+                                    <code
+                                        class="bg-white px-2 py-1 rounded text-blue-800"
+                                        >dolt diff</code
+                                    >
+                                    <p class="text-blue-700 mt-1">
+                                        See uncommitted changes
+                                    </p>
+                                </div>
+                                <div>
+                                    <code
+                                        class="bg-white px-2 py-1 rounded text-blue-800"
+                                        >dolt branch</code
+                                    >
+                                    <p class="text-blue-700 mt-1">
+                                        List all branches
+                                    </p>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
                 {{end}}
             </div>
         </div>
 
-        <!-- Quick Actions -->
-        <div class="mt-6 bg-white rounded-lg shadow-sm p-6">
-            <h3 class="text-lg font-medium text-gray-900 mb-4">Quick Actions</h3>
-            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <a href="/users/{{.database.owner}}/{{.database.name}}/sql" class="flex items-center p-3 border border-gray-200 rounded-lg hover:shadow-md transition-shadow">
-                    <i class="fas fa-terminal text-blue-600 mr-3"></i>
-                    <div class="text-left">
-                        <p class="font-medium">SQL Query</p>
-                        <p class="text-sm text-gray-500">Run custom queries</p>
+        <!-- Clone Modal -->
+        <div id="cloneModal" class="fixed inset-0 z-50 hidden">
+            <div
+                class="fixed inset-0 bg-black bg-opacity-50"
+                onclick="hideCloneModal()"
+            ></div>
+            <div class="fixed inset-0 flex items-center justify-center p-4">
+                <div
+                    class="bg-white rounded-lg p-6 max-w-2xl w-full max-h-96 overflow-y-auto"
+                >
+                    <div class="flex items-center justify-between mb-4">
+                        <h3 class="text-lg font-medium text-gray-900">
+                            <i class="fas fa-download mr-2"></i>Clone
+                            {{.database.name}}
+                        </h3>
+                        <button
+                            onclick="hideCloneModal()"
+                            class="text-gray-400 hover:text-gray-600"
+                        >
+                            <i class="fas fa-times"></i>
+                        </button>
                     </div>
-                </a>
-                <button onclick="showCloneModal()" class="flex items-center p-3 border border-gray-200 rounded-lg hover:shadow-md transition-shadow">
-                    <i class="fas fa-download text-green-600 mr-3"></i>
-                    <div class="text-left">
-                        <p class="font-medium">Clone Database</p>
-                        <p class="text-sm text-gray-500">Get local copy</p>
+
+                    <div class="space-y-4">
+                        <!-- HTTP Clone -->
+                        <div>
+                            <label
+                                class="block text-sm font-medium text-gray-700 mb-2"
+                                >HTTP Clone</label
+                            >
+                            <div class="flex">
+                                <input
+                                    type="text"
+                                    id="httpCloneUrl"
+                                    readonly
+                                    value="{{if .clone_info}}{{.clone_info.URL}}{{end}}"
+                                    class="flex-1 px-3 py-2 border border-gray-300 rounded-l-md bg-gray-50 text-sm font-mono"
+                                />
+                                <button
+                                    onclick="copyToClipboard('httpCloneUrl')"
+                                    class="px-3 py-2 bg-blue-600 text-white rounded-r-md hover:bg-blue-700 text-sm"
+                                >
+                                    <i class="fas fa-copy"></i>
+                                </button>
+                            </div>
+                            <div class="mt-2 bg-gray-100 p-3 rounded-md">
+                                <code class="text-sm"
+                                    >dolt clone {{if
+                                    .clone_info}}{{.clone_info.URL}}{{end}}</code
+                                >
+                            </div>
+                        </div>
+
+                        <!-- HTTPS Clone -->
+                        <div>
+                            <label
+                                class="block text-sm font-medium text-gray-700 mb-2"
+                                >HTTPS Clone</label
+                            >
+                            <div class="flex">
+                                <input
+                                    type="text"
+                                    id="httpsCloneUrl"
+                                    readonly
+                                    value="{{if .clone_info}}{{.clone_info.HTTPSUrl}}{{end}}"
+                                    class="flex-1 px-3 py-2 border border-gray-300 rounded-l-md bg-gray-50 text-sm font-mono"
+                                />
+                                <button
+                                    onclick="copyToClipboard('httpsCloneUrl')"
+                                    class="px-3 py-2 bg-blue-600 text-white rounded-r-md hover:bg-blue-700 text-sm"
+                                >
+                                    <i class="fas fa-copy"></i>
+                                </button>
+                            </div>
+                            <div class="mt-2 bg-gray-100 p-3 rounded-md">
+                                <code class="text-sm"
+                                    >dolt clone {{if
+                                    .clone_info}}{{.clone_info.HTTPSUrl}}{{end}}</code
+                                >
+                            </div>
+                        </div>
+
+                        <!-- Instructions -->
+                        <div class="bg-blue-50 p-4 rounded-md">
+                            <h4 class="text-sm font-medium text-blue-900 mb-2">
+                                <i class="fas fa-info-circle mr-1"></i>Clone
+                                Instructions
+                            </h4>
+                            <ol class="text-sm text-blue-800 space-y-1">
+                                <li>
+                                    1. Install
+                                    <a
+                                        href="https://github.com/dolthub/dolt"
+                                        target="_blank"
+                                        class="underline"
+                                        >Dolt</a
+                                    >
+                                    if you haven't already
+                                </li>
+                                <li>
+                                    2. Run the clone command in your terminal
+                                </li>
+                                <li>
+                                    3. Navigate to the cloned directory:
+                                    <code>cd {{.database.name}}</code>
+                                </li>
+                                <li>
+                                    4. Start exploring: <code>dolt sql</code> or
+                                    <code>dolt log</code>
+                                </li>
+                            </ol>
+                        </div>
+
+                        {{if .clone_info}}{{if not .clone_info.IsPublic}}
+                        <div class="bg-yellow-50 p-4 rounded-md">
+                            <h4
+                                class="text-sm font-medium text-yellow-900 mb-1"
+                            >
+                                <i class="fas fa-lock mr-1"></i>Private Database
+                            </h4>
+                            <p class="text-sm text-yellow-800">
+                                You'll need to authenticate when cloning this
+                                private database.
+                            </p>
+                        </div>
+                        {{end}}{{end}}
                     </div>
-                </button>
-                <button class="flex items-center p-3 border border-gray-200 rounded-lg hover:shadow-md transition-shadow">
-                    <i class="fas fa-history text-purple-600 mr-3"></i>
-                    <div class="text-left">
-                        <p class="font-medium">View History</p>
-                        <p class="text-sm text-gray-500">See all changes</p>
+
+                    <div class="mt-6 flex justify-end">
+                        <button
+                            onclick="hideCloneModal()"
+                            class="px-4 py-2 text-gray-700 bg-gray-200 rounded-md hover:bg-gray-300"
+                        >
+                            Close
+                        </button>
                     </div>
-                </button>
+                </div>
             </div>
         </div>
-    </div>
 
-    <!-- Clone Modal -->
-    <div id="cloneModal" class="fixed inset-0 z-50 hidden">
-        <div class="fixed inset-0 bg-black bg-opacity-50" onclick="hideCloneModal()"></div>
-        <div class="fixed inset-0 flex items-center justify-center p-4">
-            <div class="bg-white rounded-lg p-6 max-w-2xl w-full max-h-96 overflow-y-auto">
-                <div class="flex items-center justify-between mb-4">
-                    <h3 class="text-lg font-medium text-gray-900">
-                        <i class="fas fa-download mr-2"></i>Clone {{.database.name}}
-                    </h3>
-                    <button onclick="hideCloneModal()" class="text-gray-400 hover:text-gray-600">
-                        <i class="fas fa-times"></i>
-                    </button>
-                </div>
+        <script
+            src="https://unpkg.com/alpinejs@3.x.x/dist/cdn.min.js"
+            defer
+        ></script>
+        <script>
+            // Clone modal functionality
+            function showCloneModal() {
+                document
+                    .getElementById("cloneModal")
+                    .classList.remove("hidden");
+            }
 
-                <div class="space-y-4">
-                    <!-- HTTP Clone -->
-                    <div>
-                        <label class="block text-sm font-medium text-gray-700 mb-2">HTTP Clone</label>
-                        <div class="flex">
-                            <input type="text" id="httpCloneUrl" readonly
-                                value="{{if .clone_info}}{{.clone_info.URL}}{{end}}"
-                                class="flex-1 px-3 py-2 border border-gray-300 rounded-l-md bg-gray-50 text-sm font-mono">
-                            <button onclick="copyToClipboard('httpCloneUrl')"
-                                class="px-3 py-2 bg-blue-600 text-white rounded-r-md hover:bg-blue-700 text-sm">
-                                <i class="fas fa-copy"></i>
-                            </button>
-                        </div>
-                        <div class="mt-2 bg-gray-100 p-3 rounded-md">
-                            <code class="text-sm">dolt clone {{if .clone_info}}{{.clone_info.URL}}{{end}}</code>
-                        </div>
-                    </div>
+            function hideCloneModal() {
+                document.getElementById("cloneModal").classList.add("hidden");
+            }
 
-                    <!-- HTTPS Clone -->
-                    <div>
-                        <label class="block text-sm font-medium text-gray-700 mb-2">HTTPS Clone</label>
-                        <div class="flex">
-                            <input type="text" id="httpsCloneUrl" readonly
-                                value="{{if .clone_info}}{{.clone_info.HTTPSUrl}}{{end}}"
-                                class="flex-1 px-3 py-2 border border-gray-300 rounded-l-md bg-gray-50 text-sm font-mono">
-                            <button onclick="copyToClipboard('httpsCloneUrl')"
-                                class="px-3 py-2 bg-blue-600 text-white rounded-r-md hover:bg-blue-700 text-sm">
-                                <i class="fas fa-copy"></i>
-                            </button>
-                        </div>
-                        <div class="mt-2 bg-gray-100 p-3 rounded-md">
-                            <code class="text-sm">dolt clone {{if .clone_info}}{{.clone_info.HTTPSUrl}}{{end}}</code>
-                        </div>
-                    </div>
+            // Clone functionality
+            function copyToClipboard(elementId) {
+                const element = document.getElementById(elementId);
+                const text = element.value;
+                navigator.clipboard.writeText(text).then(function () {
+                    showNotification("Copied to clipboard!", "success");
+                });
+            }
 
-                    <!-- Instructions -->
-                    <div class="bg-blue-50 p-4 rounded-md">
-                        <h4 class="text-sm font-medium text-blue-900 mb-2">
-                            <i class="fas fa-info-circle mr-1"></i>Clone Instructions
-                        </h4>
-                        <ol class="text-sm text-blue-800 space-y-1">
-                            <li>1. Install <a href="https://github.com/dolthub/dolt" target="_blank" class="underline">Dolt</a> if you haven't already</li>
-                            <li>2. Run the clone command in your terminal</li>
-                            <li>3. Navigate to the cloned directory: <code>cd {{.database.name}}</code></li>
-                            <li>4. Start exploring: <code>dolt sql</code> or <code>dolt log</code></li>
-                        </ol>
-                    </div>
+            // Simple notification
+            function showNotification(message, type = "info") {
+                const notification = document.createElement("div");
+                notification.className = `fixed top-4 right-4 p-4 rounded-lg shadow-lg z-50 ${
+                    type === "error"
+                        ? "bg-red-500"
+                        : type === "success"
+                          ? "bg-green-500"
+                          : "bg-blue-500"
+                } text-white`;
+                notification.textContent = message;
 
-                    {{if .clone_info}}{{if not .clone_info.IsPublic}}
-                    <div class="bg-yellow-50 p-4 rounded-md">
-                        <h4 class="text-sm font-medium text-yellow-900 mb-1">
-                            <i class="fas fa-lock mr-1"></i>Private Database
-                        </h4>
-                        <p class="text-sm text-yellow-800">
-                            You'll need to authenticate when cloning this private database.
-                        </p>
-                    </div>
-                    {{end}}{{end}}
-                </div>
+                document.body.appendChild(notification);
 
-                <div class="mt-6 flex justify-end">
-                    <button onclick="hideCloneModal()" class="px-4 py-2 text-gray-700 bg-gray-200 rounded-md hover:bg-gray-300">
-                        Close
-                    </button>
-                </div>
-            </div>
-        </div>
-    </div>
-
-    <script src="https://unpkg.com/alpinejs@3.x.x/dist/cdn.min.js" defer></script>
-    <script>
-        // Clone modal functionality
-        function showCloneModal() {
-            document.getElementById('cloneModal').classList.remove('hidden');
-        }
-
-        function hideCloneModal() {
-            document.getElementById('cloneModal').classList.add('hidden');
-        }
-
-        // Clone functionality
-        function copyToClipboard(elementId) {
-            const element = document.getElementById(elementId);
-            const text = element.value;
-            navigator.clipboard.writeText(text).then(function() {
-                showNotification('Copied to clipboard!', 'success');
-            });
-        }
-
-        // Simple notification
-        function showNotification(message, type = 'info') {
-            const notification = document.createElement('div');
-            notification.className = `fixed top-4 right-4 p-4 rounded-lg shadow-lg z-50 ${
-                type === 'error' ? 'bg-red-500' :
-                type === 'success' ? 'bg-green-500' :
-                'bg-blue-500'
-            } text-white`;
-            notification.textContent = message;
-
-            document.body.appendChild(notification);
-
-            setTimeout(() => {
-                notification.remove();
-            }, 3000);
-        }
-    </script>
-</body>
+                setTimeout(() => {
+                    notification.remove();
+                }, 3000);
+            }
+        </script>
+    </body>
 </html>

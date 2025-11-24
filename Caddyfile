@@ -1,0 +1,159 @@
+# Doltejo Caddyfile - Production HTTP/2 gRPC Proxy
+# Separates web traffic (Gin) from clone operations (direct Dolt servers)
+
+# Main entry point - handles all traffic on port 3000
+localhost:3000 {
+	# Clone operations - route directly to Dolt servers
+	# This bypasses Gin entirely since gRPC is incompatible with HTTP frameworks
+	handle_path /clone/* {
+		# Extract username and database from path: /clone/admin/test-db
+		@clone_path path_regexp clone ^/([^/]+)/(.+)$
+
+		handle @clone_path {
+			# Dynamic backend discovery via Doltejo API
+			# First check if the user server is running and get its port
+			reverse_proxy http://localhost:3001/api/clone/{re.clone.1} {
+				# If Doltejo returns a redirect or port info, follow it
+				@port_redirect status 307
+				handle_response @port_redirect {
+					# Doltejo can return X-Dolt-Port header with the actual port
+					@has_port header X-Dolt-Port *
+					handle_response @has_port {
+						# Route to the specific Dolt server port
+						reverse_proxy http://127.0.0.1:{resp.header.X-Dolt-Port} {
+							# Configure for gRPC over HTTP/2
+							transport http {
+								versions h2c 1.1
+								compression off
+								keepalive 90s
+								keepalive_idle_timeout 60s
+							}
+
+							# Forward the database path (remove username from URL)
+							rewrite /{re.clone.2}
+
+							# Set proper headers for gRPC
+							header_up Content-Type {>Content-Type}
+							header_up User-Agent "dolt-clone-via-caddy"
+							header_up X-Forwarded-For {remote_host}
+							header_up X-Forwarded-Proto {scheme}
+						}
+					}
+				}
+			}
+
+			# Fallback for static port mapping (development)
+			# Map known users to predictable ports
+			@admin_user expression `{re.clone.1} == "admin"`
+			handle @admin_user {
+				reverse_proxy http://127.0.0.1:51000 {
+					transport http {
+						versions h2c 1.1
+						compression off
+					}
+					rewrite /{re.clone.2}
+				}
+			}
+
+			@developer_user expression `{re.clone.1} == "developer"`
+			handle @developer_user {
+				reverse_proxy http://127.0.0.1:51001 {
+					transport http {
+						versions h2c 1.1
+						compression off
+					}
+					rewrite /{re.clone.2}
+				}
+			}
+
+			# Generic user port allocation: hash username to port range
+			handle {
+				reverse_proxy http://127.0.0.1:51000 {
+					transport http {
+						versions h2c 1.1
+						compression off
+					}
+					rewrite /{re.clone.2}
+				}
+			}
+		}
+
+		# Error handling for malformed clone URLs
+		respond "Clone URL format: /clone/username/database" 400
+	}
+
+	# All other requests - route to Doltejo web server
+	handle {
+		reverse_proxy http://localhost:3001 {
+			# Standard HTTP/1.1 for web interface
+			transport http {
+				versions 1.1
+			}
+
+			# Pass through headers
+			header_up Host {upstream_hostport}
+			header_up X-Real-IP {remote_host}
+			header_up X-Forwarded-For {remote_host}
+			header_up X-Forwarded-Proto {scheme}
+		}
+	}
+
+	# Security headers
+	header {
+		# Remove server info
+		-Server
+		# Add security headers for web traffic only
+		@not_clone `!path("/clone/*")`
+		X-Frame-Options "DENY" @not_clone
+		X-Content-Type-Options "nosniff" @not_clone
+	}
+
+	# Enable HTTP/2 support
+	protocols h1 h2c
+
+	# Logging
+	log {
+		output file /var/log/caddy/doltejo.log
+		level INFO
+		format json
+	}
+}
+
+# Development configuration - direct port access
+# Useful for testing individual Dolt servers directly
+
+:51000 {
+	# Admin user's Dolt server - direct access for development
+	handle {
+		reverse_proxy http://127.0.0.1:51000 {
+			transport http {
+				versions h2c 1.1
+				compression off
+			}
+		}
+	}
+
+	log {
+		output file /var/log/caddy/dolt-admin.log
+	}
+}
+
+:51001 {
+	# Developer user's Dolt server
+	handle {
+		reverse_proxy http://127.0.0.1:51001 {
+			transport http {
+				versions h2c 1.1
+				compression off
+			}
+		}
+	}
+}
+
+# Global options
+{
+	# Optimize for gRPC traffic
+	servers {
+		protocols h1 h2c h2
+	}
+}
