@@ -33,6 +33,10 @@ type Service struct {
 	serversMux  sync.RWMutex
 	nextPort    int
 	basePort    int
+
+	// Simple cache for table info to improve performance
+	tableCache map[string][]TableInfo // key: dbPath
+	cacheMux   sync.RWMutex
 }
 
 // DatabaseInfo represents a Dolt database
@@ -135,6 +139,7 @@ func New(dataPath string, cfg *config.Config) (*Service, error) {
 		userServers: make(map[string]*UserServer),
 		basePort:    51000, // Start allocating ports from 51000
 		nextPort:    51000,
+		tableCache:  make(map[string][]TableInfo),
 	}, nil
 }
 
@@ -213,13 +218,21 @@ func (s *Service) ListDatabases() ([]DatabaseInfo, error) {
 	return databases, nil
 }
 
-// GetTables returns all tables in a database
+// GetTables returns all tables for a database
 func (s *Service) GetTables(dbName string) ([]TableInfo, error) {
 	dbPath := filepath.Join(s.dataPath, dbName)
 
 	if !s.isDoltDatabase(dbPath) {
 		return nil, fmt.Errorf("database '%s' not found or invalid", dbName)
 	}
+
+	// Check cache first
+	s.cacheMux.RLock()
+	if cached, exists := s.tableCache[dbPath]; exists {
+		s.cacheMux.RUnlock()
+		return cached, nil
+	}
+	s.cacheMux.RUnlock()
 
 	// Get table names with row counts using SQL
 	cmd := exec.Command("dolt", "sql", "-q",
@@ -272,14 +285,26 @@ func (s *Service) GetTables(dbName string) ([]TableInfo, error) {
 			columns := s.extractColumns(schema)
 			tableInfo.ColumnSummary, tableInfo.FullColumnList, tableInfo.HasMoreColumns = s.formatColumnSummaryWithExpansion(columns, 120)
 
-			// Get column details (type and sample data)
-			if columnDetails, err := s.getColumnDetails(dbPath, tableName); err == nil {
-				tableInfo.ColumnDetails = columnDetails
-			}
+			// Skip column details for now to improve performance
+			// TODO: Make this opt-in via AJAX request
+			tableInfo.ColumnDetails = []ColumnDetail{}
 		}
 
 		tables = append(tables, tableInfo)
 	}
+
+	// Cache the results for 5 minutes
+	s.cacheMux.Lock()
+	s.tableCache[dbPath] = tables
+	s.cacheMux.Unlock()
+
+	// Clear cache after 5 minutes
+	go func() {
+		time.Sleep(5 * time.Minute)
+		s.cacheMux.Lock()
+		delete(s.tableCache, dbPath)
+		s.cacheMux.Unlock()
+	}()
 
 	return tables, nil
 }
@@ -1497,8 +1522,11 @@ func (s *Service) extractColumns(schema string) []string {
 
 // getColumnDetails gets detailed information about table columns including types and sample data
 func (s *Service) getColumnDetails(dbPath, tableName string) ([]ColumnDetail, error) {
-	// Get column info using DESCRIBE
-	cmd := exec.Command("dolt", "sql", "-q", fmt.Sprintf("DESCRIBE `%s`", tableName), "-r", "csv")
+	// Get column info using DESCRIBE with timeout
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	cmd := exec.CommandContext(ctx, "dolt", "sql", "-q", fmt.Sprintf("DESCRIBE `%s`", tableName), "-r", "csv")
 	cmd.Dir = dbPath
 	output, err := cmd.CombinedOutput()
 	if err != nil {
@@ -1520,16 +1548,12 @@ func (s *Service) getColumnDetails(dbPath, tableName string) ([]ColumnDetail, er
 		colName := record[0]
 		colType := record[1]
 
-		// Get top 5 most frequent values for this column
-		topValues, err := s.getTopValues(dbPath, tableName, colName)
-		if err != nil {
-			topValues = []string{"N/A"}
-		}
-
+		// Skip expensive top values query for performance
+		// Can be loaded separately via AJAX if needed
 		details = append(details, ColumnDetail{
 			Name:      colName,
 			Type:      colType,
-			TopValues: topValues,
+			TopValues: []string{}, // Empty for performance
 		})
 	}
 
@@ -1538,10 +1562,13 @@ func (s *Service) getColumnDetails(dbPath, tableName string) ([]ColumnDetail, er
 
 // getTopValues gets the top 5 most frequent non-null values for a column
 func (s *Service) getTopValues(dbPath, tableName, columnName string) ([]string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+
 	query := fmt.Sprintf("SELECT `%s`, COUNT(*) as freq FROM `%s` WHERE `%s` IS NOT NULL GROUP BY `%s` ORDER BY freq DESC LIMIT 5",
 		columnName, tableName, columnName, columnName)
 
-	cmd := exec.Command("dolt", "sql", "-q", query, "-r", "csv")
+	cmd := exec.CommandContext(ctx, "dolt", "sql", "-q", query, "-r", "csv")
 	cmd.Dir = dbPath
 	output, err := cmd.CombinedOutput()
 	if err != nil {

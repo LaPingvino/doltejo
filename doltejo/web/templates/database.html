@@ -227,19 +227,7 @@
                                             </button>
                                             {{end}}
                                         </div>
-                                        <div id="column-details-{{.Name}}" class="hidden mt-2 bg-gray-50 rounded p-2 text-xs">
-                                            <div class="text-gray-600 mb-1">Column details:</div>
-                                            <div class="space-y-1">
-                                                {{range .ColumnDetails}}
-                                                <div class="flex justify-between items-start">
-                                                    <span class="font-medium text-gray-700">{{.Name}} ({{.Type}})</span>
-                                                    <div class="text-gray-500 text-right ml-2">
-                                                        {{range $i, $val := .TopValues}}{{if $i}}, {{end}}<code class="bg-gray-200 px-1 rounded">{{$val}}</code>{{end}}
-                                                    </div>
-                                                </div>
-                                                {{end}}
-                                            </div>
-                                        </div>
+                                        <!-- Column details removed for performance - will be loaded via AJAX in future -->
                                     </div>
                                     <a
                                         href="/users/{{$.database.owner}}/{{$.database.name}}/tables/{{.Name}}{{if $.database.commit}}?commit={{$.database.commit}}{{end}}"
@@ -804,20 +792,17 @@
                 const shortSummary = document.getElementById(`column-summary-short-${tableName}`);
                 const fullSummary = document.getElementById(`column-summary-full-${tableName}`);
                 const expandBtn = document.getElementById(`expand-cols-${tableName}`);
-                const details = document.getElementById(`column-details-${tableName}`);
 
                 if (shortSummary.classList.contains("hidden")) {
                     // Currently showing full, switch to short
                     shortSummary.classList.remove("hidden");
                     fullSummary.classList.add("hidden");
                     expandBtn.textContent = "...more";
-                    details.classList.add("hidden");
                 } else {
                     // Currently showing short, switch to full
                     shortSummary.classList.add("hidden");
                     fullSummary.classList.remove("hidden");
                     expandBtn.textContent = "less";
-                    details.classList.remove("hidden");
                 }
             }
         </script>
