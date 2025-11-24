@@ -10,6 +10,7 @@
 server:
   port: 3000
   host: "localhost"
+  base_url: "http://localhost:3001"
   jwt_secret: "doltejo-secure-jwt-secret-key-change-in-production-2024"
   session_name: "doltejo-session"
   template_dir: "./web/templates"

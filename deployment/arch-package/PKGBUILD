@@ -1,0 +1,91 @@
+# Maintainer: Your Name <your.email@example.com>
+pkgname=doltejo
+pkgver=1.0.0
+pkgrel=1
+pkgdesc="Database collaboration platform built on top of Dolt"
+arch=('x86_64' 'aarch64')
+url="https://github.com/yourusername/doltejo"
+license=('MIT')
+depends=('dolt>=1.32.0' 'glibc')
+makedepends=('go>=1.21' 'git')
+optdepends=(
+    'caddy: for reverse proxy setup'
+    'postgresql: for alternative database backend'
+)
+backup=(
+    'etc/doltejo/config.yml'
+    'etc/doltejo/environment'
+)
+source=(
+    "$pkgname-$pkgver.tar.gz::https://github.com/yourusername/doltejo/archive/v$pkgver.tar.gz"
+    "doltejo.service"
+    "doltejo.tmpfiles"
+    "doltejo.sysusers"
+    "config.yml"
+    "environment"
+)
+sha256sums=(
+    'SKIP'  # Replace with actual checksum
+    'SKIP'
+    'SKIP'
+    'SKIP'
+    'SKIP'
+    'SKIP'
+)
+
+build() {
+    cd "$srcdir/$pkgname-$pkgver/doltejo"
+
+    export CGO_CPPFLAGS="${CPPFLAGS}"
+    export CGO_CFLAGS="${CFLAGS}"
+    export CGO_CXXFLAGS="${CXXFLAGS}"
+    export CGO_LDFLAGS="${LDFLAGS}"
+    export GOFLAGS="-buildmode=pie -trimpath -ldflags=-linkmode=external -mod=readonly -modcacherw"
+
+    # Build main application
+    go build -o doltejo ./cmd/doltejo
+
+    # Build admin tool
+    go build -o doltejo-admin ./cmd/doltejo-admin
+}
+
+check() {
+    cd "$srcdir/$pkgname-$pkgver/doltejo"
+    go test ./...
+}
+
+package() {
+    cd "$srcdir/$pkgname-$pkgver"
+
+    # Install binaries
+    install -Dm755 "doltejo/doltejo" "$pkgdir/usr/bin/doltejo"
+    install -Dm755 "doltejo/doltejo-admin" "$pkgdir/usr/bin/doltejo-admin"
+
+    # Install systemd service files
+    install -Dm644 "$srcdir/doltejo.service" "$pkgdir/usr/lib/systemd/system/doltejo.service"
+    install -Dm644 "$srcdir/doltejo.tmpfiles" "$pkgdir/usr/lib/tmpfiles.d/doltejo.conf"
+    install -Dm644 "$srcdir/doltejo.sysusers" "$pkgdir/usr/lib/sysusers.d/doltejo.conf"
+
+    # Install configuration files
+    install -Dm644 "$srcdir/config.yml" "$pkgdir/etc/doltejo/config.yml"
+    install -Dm644 "$srcdir/environment" "$pkgdir/etc/doltejo/environment"
+
+    # Create data directories
+    install -dm750 "$pkgdir/var/lib/doltejo"
+    install -dm750 "$pkgdir/var/lib/doltejo/data"
+    install -dm750 "$pkgdir/var/lib/doltejo/databases"
+    install -dm755 "$pkgdir/var/log/doltejo"
+
+    # Install documentation
+    install -Dm644 "README.md" "$pkgdir/usr/share/doc/$pkgname/README.md"
+    install -Dm644 "DEVELOPMENT.md" "$pkgdir/usr/share/doc/$pkgname/DEVELOPMENT.md"
+
+    # Install examples and deployment docs
+    install -dm755 "$pkgdir/usr/share/doc/$pkgname/examples"
+    cp -r "deployment/caddy" "$pkgdir/usr/share/doc/$pkgname/examples/"
+
+    # Install license if it exists
+    if [ -f "LICENSE" ]; then
+        install -Dm644 "LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+    fi
+}

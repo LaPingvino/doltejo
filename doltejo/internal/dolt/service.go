@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"doltejo.org/doltejo/internal/config"
 )
 
 // UserServer represents a running Dolt server for a specific user
@@ -26,6 +28,7 @@ type UserServer struct {
 // Service provides Dolt database operations
 type Service struct {
 	dataPath    string
+	config      *config.Config
 	userServers map[string]*UserServer // key: username
 	serversMux  sync.RWMutex
 	nextPort    int
@@ -45,10 +48,11 @@ type DatabaseInfo struct {
 
 // TableInfo represents a database table
 type TableInfo struct {
-	Name         string `json:"name"`
-	Schema       string `json:"schema"`
-	RowCount     int    `json:"row_count"`
-	LastModified string `json:"last_modified"`
+	Name          string `json:"name"`
+	Schema        string `json:"schema"`
+	ColumnSummary string `json:"column_summary"`
+	RowCount      int    `json:"row_count"`
+	LastModified  string `json:"last_modified"`
 }
 
 // CommitInfo represents a database commit
@@ -99,7 +103,7 @@ type CloneInfo struct {
 }
 
 // New creates a new Dolt service
-func New(dataPath string) (*Service, error) {
+func New(dataPath string, cfg *config.Config) (*Service, error) {
 	// Ensure data directory exists
 	if err := os.MkdirAll(dataPath, 0755); err != nil {
 		return nil, fmt.Errorf("failed to create data directory: %w", err)
@@ -117,6 +121,7 @@ func New(dataPath string) (*Service, error) {
 
 	return &Service{
 		dataPath:    dataPath,
+		config:      cfg,
 		userServers: make(map[string]*UserServer),
 		basePort:    51000, // Start allocating ports from 51000
 		nextPort:    51000,
@@ -254,6 +259,7 @@ func (s *Service) GetTables(dbName string) ([]TableInfo, error) {
 		// Get schema info
 		if schema, err := s.getTableSchema(dbPath, tableName); err == nil {
 			tableInfo.Schema = schema
+			tableInfo.ColumnSummary = s.extractColumnSummary(schema, 80)
 		}
 
 		tables = append(tables, tableInfo)
@@ -322,9 +328,35 @@ func (s *Service) GetTablesAtCommit(dbName string, commitHash string) ([]TableIn
 		}
 
 		tableInfo := TableInfo{
-			Name:     tableName,
-			RowCount: rowCount,
-			Schema:   fmt.Sprintf("%s @ %s", tableName, commitHash[:8]),
+			Name:          tableName,
+			RowCount:      rowCount,
+			Schema:        fmt.Sprintf("%s @ %s", tableName, commitHash[:8]),
+			ColumnSummary: fmt.Sprintf("Historical view @ %s", commitHash[:8]),
+		}
+
+		// Try to get schema info for column summary (may not work for all historical commits)
+		schemaQuery := fmt.Sprintf("DESCRIBE `%s` AS OF '%s'", tableName, commitHash)
+		schemaCmd := exec.Command("dolt", "sql", "-q", schemaQuery, "-r", "csv")
+		schemaCmd.Dir = dbPath
+		schemaOutput, schemaErr := schemaCmd.CombinedOutput()
+
+		if schemaErr == nil {
+			schemaReader := csv.NewReader(strings.NewReader(string(schemaOutput)))
+			schemaRecords, schemaParseErr := schemaReader.ReadAll()
+			if schemaParseErr == nil && len(schemaRecords) > 1 {
+				var columns []string
+				for i, record := range schemaRecords {
+					if i == 0 { // Skip header
+						continue
+					}
+					if len(record) > 0 {
+						columns = append(columns, record[0]) // First column is the column name
+					}
+				}
+				if len(columns) > 0 {
+					tableInfo.ColumnSummary = s.formatColumnSummary(columns, 80)
+				}
+			}
 		}
 
 		tables = append(tables, tableInfo)
@@ -742,7 +774,12 @@ func (s *Service) DeleteDatabase(name string) error {
 	return os.RemoveAll(dbPath)
 }
 
-// ExecuteSQL executes a SQL query with security restrictions and working area verification
+// GetDataPath returns the data path for the dolt service
+func (s *Service) GetDataPath() string {
+	return s.dataPath
+}
+
+// ExecuteSQL executes a SQL query on a database
 func (s *Service) ExecuteSQL(dbName, query string, isAuthenticated bool) ([]map[string]interface{}, error) {
 	dbPath := filepath.Join(s.dataPath, dbName)
 
@@ -1203,7 +1240,7 @@ func (s *Service) ValidateCloneAccess(dbPath string, username string, isPublic b
 }
 
 // GetCloneInfo generates clone URLs and information for a database
-func (s *Service) GetCloneInfo(dbPath string, serverHost string, webServerPort int, isPublic bool) *CloneInfo {
+func (s *Service) GetCloneInfo(dbPath string, isPublic bool) *CloneInfo {
 	parts := strings.Split(dbPath, "/")
 	if len(parts) != 2 {
 		return nil
@@ -1222,28 +1259,26 @@ func (s *Service) GetCloneInfo(dbPath string, serverHost string, webServerPort i
 
 	var httpUrl, httpsUrl string
 
-	// If user server is running, provide direct port access (for development)
-	// Otherwise, provide reverse proxy URLs (for production with Caddy)
-	if directPort > 0 {
-		httpUrl = fmt.Sprintf("http://%s:%d/%s", serverHost, directPort, database)
-		httpsUrl = fmt.Sprintf("https://%s:%d/%s", serverHost, directPort, database)
-	} else {
-		// Fallback to reverse proxy URLs
-		if webServerPort != 80 {
-			httpUrl = fmt.Sprintf("http://%s:%d/clone/%s/%s", serverHost, webServerPort, owner, database)
-		} else {
-			httpUrl = fmt.Sprintf("http://%s/clone/%s/%s", serverHost, owner, database)
-		}
+	// Use base URL from config if available, otherwise fallback to localhost
+	baseURL := s.config.Server.BaseURL
+	if baseURL == "" {
+		baseURL = fmt.Sprintf("http://%s:%d", s.config.Server.Host, s.config.Server.Port+1)
+	}
 
-		if webServerPort != 443 {
-			httpsUrl = fmt.Sprintf("https://%s:%d/clone/%s/%s", serverHost, webServerPort, owner, database)
-		} else {
-			httpsUrl = fmt.Sprintf("https://%s/clone/%s/%s", serverHost, owner, database)
-		}
+	// If user server is running, provide direct port access (for development)
+	// Otherwise, provide reverse proxy URLs (for production)
+	if directPort > 0 && s.config.Server.BaseURL == "" {
+		// Development mode - direct port access
+		httpUrl = fmt.Sprintf("http://%s:%d/%s", s.config.Server.Host, directPort, database)
+		httpsUrl = fmt.Sprintf("https://%s:%d/%s", s.config.Server.Host, directPort, database)
+	} else {
+		// Production mode - use base URL with clone path
+		httpUrl = fmt.Sprintf("%s/clone/%s/%s", strings.TrimRight(baseURL, "/"), owner, database)
+		httpsUrl = strings.Replace(httpUrl, "http://", "https://", 1)
 	}
 
 	// For SSH, we'll need to implement SSH proxy later
-	sshUrl := fmt.Sprintf("dolt@%s:%s/%s", serverHost, owner, database)
+	sshUrl := fmt.Sprintf("dolt@%s:%s/%s", strings.TrimPrefix(strings.TrimPrefix(baseURL, "https://"), "http://"), owner, database)
 
 	return &CloneInfo{
 		URL:      httpUrl,
@@ -1352,6 +1387,133 @@ func (s *Service) getTableSchema(dbPath, tableName string) (string, error) {
 		return "", err
 	}
 	return strings.TrimSpace(string(output)), nil
+}
+
+// extractColumnSummary parses a CREATE TABLE schema and returns a formatted column summary
+func (s *Service) extractColumnSummary(schema string, maxChars int) string {
+	if schema == "" {
+		return "No schema available"
+	}
+
+	// Extract column definitions from CREATE TABLE statement
+	lines := strings.Split(schema, "\n")
+	var columns []string
+
+	inColumnSection := false
+	for _, line := range lines {
+		trimmed := strings.TrimSpace(line)
+
+		if strings.Contains(strings.ToUpper(trimmed), "CREATE TABLE") {
+			inColumnSection = true
+			continue
+		}
+
+		if inColumnSection && trimmed == ")" {
+			break
+		}
+
+		if inColumnSection && trimmed != "(" && trimmed != "" && !strings.HasPrefix(trimmed, "--") {
+			// Extract column name (first word before space or comma)
+			parts := strings.Fields(trimmed)
+			if len(parts) > 0 {
+				colName := strings.TrimSuffix(strings.TrimPrefix(parts[0], "`"), "`")
+				colName = strings.TrimSuffix(colName, ",")
+				if colName != "" && !strings.HasPrefix(strings.ToUpper(colName), "PRIMARY") &&
+					!strings.HasPrefix(strings.ToUpper(colName), "UNIQUE") &&
+					!strings.HasPrefix(strings.ToUpper(colName), "INDEX") &&
+					!strings.HasPrefix(strings.ToUpper(colName), "KEY") {
+					columns = append(columns, colName)
+				}
+			}
+		}
+	}
+
+	if len(columns) == 0 {
+		return "No columns found"
+	}
+
+	// Format as "n columns: col1, col2, col3..."
+	prefix := fmt.Sprintf("%d columns: ", len(columns))
+	summary := prefix
+
+	for i, col := range columns {
+		if i > 0 {
+			summary += ", "
+		}
+
+		// Check if adding this column would exceed maxChars
+		testSummary := summary + col
+		if i < len(columns)-1 {
+			testSummary += ", ..."
+		}
+
+		if len(testSummary) > maxChars && i > 0 {
+			summary += "..."
+			break
+		}
+
+		summary += col
+	}
+
+	return summary
+}
+
+// truncateCommitMessage truncates commit message to specified length with ellipsis
+func (s *Service) truncateCommitMessage(message string, maxChars int) string {
+	if len(message) <= maxChars {
+		return message
+	}
+
+	// Find the first line
+	lines := strings.Split(message, "\n")
+	firstLine := lines[0]
+
+	if len(firstLine) <= maxChars {
+		return firstLine
+	}
+
+	// Truncate at word boundary if possible
+	if maxChars > 3 {
+		truncated := firstLine[:maxChars-3]
+		if lastSpace := strings.LastIndex(truncated, " "); lastSpace > maxChars/2 {
+			return truncated[:lastSpace] + "..."
+		}
+		return truncated + "..."
+	}
+
+	return firstLine[:maxChars]
+}
+
+// formatColumnSummary formats a list of column names as "n columns: col1, col2, ..."
+func (s *Service) formatColumnSummary(columns []string, maxChars int) string {
+	if len(columns) == 0 {
+		return "No columns found"
+	}
+
+	// Format as "n columns: col1, col2, col3..."
+	prefix := fmt.Sprintf("%d columns: ", len(columns))
+	summary := prefix
+
+	for i, col := range columns {
+		if i > 0 {
+			summary += ", "
+		}
+
+		// Check if adding this column would exceed maxChars
+		testSummary := summary + col
+		if i < len(columns)-1 {
+			testSummary += ", ..."
+		}
+
+		if len(testSummary) > maxChars && i > 0 {
+			summary += "..."
+			break
+		}
+
+		summary += col
+	}
+
+	return summary
 }
 
 func (s *Service) getRowCount(dbPath, tableName string) (int, error) {

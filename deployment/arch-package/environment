@@ -1,0 +1,48 @@
+# Environment variables for Doltejo systemd service
+# This file contains environment variables that can override config.yml settings
+#
+# SECURITY NOTE: This file may contain sensitive information.
+# Set appropriate permissions: chmod 600 /etc/doltejo/environment
+
+# Server configuration
+GIN_MODE=release
+PORT=3000
+
+# Database paths (override config.yml if needed)
+#DOLTEJO_DATABASE_PATH=/var/lib/doltejo/data/doltejo.db
+#DOLT_DATA_PATH=/var/lib/doltejo/databases
+
+# Logging
+#LOG_LEVEL=info
+#LOG_FILE=/var/log/doltejo/doltejo.log
+
+# Security (CHANGE THESE IN PRODUCTION!)
+#JWT_SECRET=your-super-secret-jwt-key-here
+#SESSION_SECRET=your-session-secret-here
+
+# gRPC settings
+DOLT_GRPC_PORT=50051
+DOLT_GRPC_HOST=127.0.0.1
+
+# Performance tuning
+#MAX_CONNECTIONS=1000
+#READ_TIMEOUT=30s
+#WRITE_TIMEOUT=30s
+
+# Database connection limits
+#DB_MAX_OPEN_CONNS=25
+#DB_MAX_IDLE_CONNS=5
+
+# External service URLs (if using external services)
+#POSTGRES_URL=postgres://user:password@localhost/doltejo?sslmode=disable
+#REDIS_URL=redis://localhost:6379/0
+
+# Monitoring and observability
+#ENABLE_METRICS=true
+#METRICS_PORT=9090
+#ENABLE_TRACING=false
+
+# Development/Debug (should be false/disabled in production)
+#DEBUG_MODE=false
+#ENABLE_PPROF=false
+#PPROF_PORT=6060

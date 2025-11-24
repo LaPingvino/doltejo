@@ -202,8 +202,10 @@
                                     </p>
                                 </div>
                                 <div class="flex items-center space-x-2">
-                                    <span class="text-xs text-gray-400"
-                                        >{{.Schema}}</span
+                                    <span class="text-xs text-gray-500 column-summary-clickable"
+                                          title="{{.Schema}}"
+                                          onclick="showSchemaDetails('{{.Name}}', '{{.Schema}}')"
+                                        >{{if .ColumnSummary}}{{.ColumnSummary}}{{else}}Click to view schema{{end}}</span>
                                     >
                                     <a
                                         href="/users/{{$.database.owner}}/{{$.database.name}}/tables/{{.Name}}{{if $.database.commit}}?commit={{$.database.commit}}{{end}}"
@@ -615,11 +617,66 @@
             </div>
         </div>
 
+        <!-- Schema Details Modal -->
+        <div id="schemaModal" class="hidden fixed inset-0 bg-black bg-opacity-50 z-50">
+            <div class="flex items-center justify-center min-h-screen p-4">
+                <div class="bg-white rounded-lg shadow-xl max-w-2xl w-full max-h-[80vh] overflow-y-auto">
+                    <div class="p-6 border-b">
+                        <div class="flex items-center justify-between">
+                            <h3 class="text-lg font-semibold text-gray-900" id="schemaTableName">
+                                <i class="fas fa-database mr-2"></i>Table Schema
+                            </h3>
+                            <button onclick="hideSchemaModal()" class="text-gray-400 hover:text-gray-600">
+                                <i class="fas fa-times"></i>
+                            </button>
+                        </div>
+                    </div>
+                    <div class="p-6">
+                        <pre id="schemaContent" class="bg-gray-50 p-4 rounded text-sm font-mono whitespace-pre-wrap overflow-x-auto"></pre>
+                    </div>
+                </div>
+            </div>
+        </div>
+
         <script
             src="https://unpkg.com/alpinejs@3.x.x/dist/cdn.min.js"
             defer
         ></script>
         <script>
+            // Schema modal functionality
+            function showSchemaDetails(tableName, schema) {
+                document.getElementById("schemaTableName").innerHTML =
+                    `<i class="fas fa-table mr-2"></i>${tableName} Schema`;
+                document.getElementById("schemaContent").textContent = schema;
+                document.getElementById("schemaModal").classList.remove("hidden");
+            }
+
+            function hideSchemaModal() {
+                document.getElementById("schemaModal").classList.add("hidden");
+            }
+
+            // Close schema modal when clicking outside
+            document.addEventListener("DOMContentLoaded", function() {
+                const schemaModal = document.getElementById("schemaModal");
+                if (schemaModal) {
+                    schemaModal.addEventListener("click", function(e) {
+                        if (e.target === this) {
+                            hideSchemaModal();
+                        }
+                    });
+                }
+            });
+
+            // Close schema modal with Escape key
+            document.addEventListener("keydown", function(e) {
+                if (e.key === "Escape") {
+                    const schemaModal = document.getElementById("schemaModal");
+                    if (schemaModal && !schemaModal.classList.contains("hidden")) {
+                        hideSchemaModal();
+                    }
+                }
+            });
+
             // Clone modal functionality
             function showCloneModal() {
                 document

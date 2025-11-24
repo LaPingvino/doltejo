@@ -19,6 +19,7 @@ type Config struct {
 type ServerConfig struct {
 	Port         int    `yaml:"port"`
 	Host         string `yaml:"host"`
+	BaseURL      string `yaml:"base_url"` // Base URL for clone operations (e.g., "https://your-domain.com")
 	JWTSecret    string `yaml:"jwt_secret"`
 	SessionName  string `yaml:"session_name"`
 	TemplateDir  string `yaml:"template_dir"`

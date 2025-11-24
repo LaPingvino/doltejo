@@ -1,0 +1,60 @@
+[Unit]
+Description=Doltejo Database Collaboration Platform
+Documentation=https://github.com/yourusername/doltejo
+After=network.target network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=doltejo
+Group=doltejo
+ExecStart=/usr/bin/doltejo --config /etc/doltejo/config.yml
+ExecReload=/bin/kill -HUP $MAINPID
+KillMode=mixed
+KillSignal=SIGINT
+TimeoutStartSec=30
+TimeoutStopSec=30
+Restart=always
+RestartSec=5
+RestartPreventExitStatus=SIGKILL
+
+# Security settings
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+RemoveIPC=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectHostname=yes
+ProtectClock=yes
+ProtectKernelLogs=yes
+SystemCallArchitectures=native
+
+# Writable directories
+ReadWritePaths=/var/lib/doltejo
+ReadWritePaths=/var/log/doltejo
+ReadWritePaths=/run/doltejo
+
+# Environment
+Environment=GIN_MODE=release
+Environment=PORT=3000
+EnvironmentFile=-/etc/doltejo/environment
+
+# Limits
+LimitNOFILE=65536
+LimitNPROC=4096
+
+# Working directory
+WorkingDirectory=/var/lib/doltejo
+
+# Process management
+PIDFile=/run/doltejo/doltejo.pid
+
+[Install]
+WantedBy=multi-user.target

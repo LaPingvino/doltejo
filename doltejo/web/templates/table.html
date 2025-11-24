@@ -1,173 +1,327 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{{.title}}</title>
-    <link href="https://cdn.jsdelivr.net/npm/tailwindcss@2.2.19/dist/tailwind.min.css" rel="stylesheet">
-    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
-    <style>
-        .table-scroll {
-            overflow-x: auto;
-        }
-    </style>
-</head>
-<body class="bg-gray-50 font-sans">
-    <!-- Header -->
-    <nav class="bg-white shadow-sm border-b">
-        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-            <div class="flex justify-between h-16">
-                <div class="flex items-center space-x-4">
-                    <a href="/" class="flex items-center text-blue-600 hover:text-blue-700">
-                        <i class="fas fa-database text-xl mr-2"></i>
-                        Doltejo
-                    </a>
-                    <span class="text-gray-300">/</span>
-                    <a href="/users/{{.database_owner}}/{{.database}}" class="text-blue-600 hover:text-blue-700">
-                        {{.database}}
-                    </a>
-                    <span class="text-gray-300">/</span>
-                    <h1 class="text-xl font-semibold text-gray-900">{{.table}}</h1>
-                </div>
-                <div class="flex items-center space-x-4">
-                    <button class="bg-blue-600 hover:bg-blue-700 text-white px-3 py-1 rounded-md text-sm">
-                        <i class="fas fa-download mr-1"></i>Export CSV
-                    </button>
+    <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <title>{{.title}}</title>
+        <link
+            href="https://cdn.jsdelivr.net/npm/tailwindcss@2.2.19/dist/tailwind.min.css"
+            rel="stylesheet"
+        />
+        <link
+            href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css"
+            rel="stylesheet"
+        />
+        <style>
+            .doltejo-gradient {
+                background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            }
+            .table-scroll {
+                max-height: 70vh;
+                overflow: auto;
+            }
+            .table-fixed-header th {
+                position: sticky;
+                top: 0;
+                background: white;
+                z-index: 10;
+                box-shadow: 0 1px 0 0 rgba(0, 0, 0, 0.1);
+            }
+            .data-table {
+                font-family: 'SF Mono', 'Monaco', 'Inconsolata', 'Fira Code', 'Source Code Pro', monospace;
+            }
+            .data-table tbody tr:nth-child(even) {
+                background-color: #f9fafb;
+            }
+        </style>
+    </head>
+    <body class="bg-gray-50 font-sans">
+
+        <!-- Consistent Navigation -->
+        <nav class="bg-white shadow-sm border-b">
+            <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+                <div class="flex justify-between h-16">
+                    <div class="flex items-center space-x-4">
+                        <a
+                            href="/"
+                            class="flex items-center text-blue-600 hover:text-blue-700"
+                        >
+                            <i class="fas fa-database text-xl mr-2"></i>
+                            Doltejo
+                        </a>
+                        <span class="text-gray-300">/</span>
+                        <a
+                            href="/users/{{.database_owner}}"
+                            class="text-blue-600 hover:text-blue-700"
+                        >
+                            {{.database_owner}}
+                        </a>
+                        <span class="text-gray-300">/</span>
+                        <a
+                            href="/users/{{.database_owner}}/{{.database}}{{if .commit}}?commit={{.commit}}{{end}}"
+                            class="text-blue-600 hover:text-blue-700"
+                        >
+                            {{.database}}{{if .is_historical}} @ {{.commit_short}}{{end}}
+                        </a>
+                        <span class="text-gray-300">/</span>
+                        <h1 class="text-xl font-semibold text-gray-900">{{.table}}</h1>
+                    </div>
+                    <div class="flex items-center space-x-4">
+                        <a
+                            href="/login"
+                            class="bg-blue-600 hover:bg-blue-700 text-white px-3 py-1 rounded-md text-sm"
+                        >
+                            <i class="fas fa-sign-in-alt mr-1"></i>Login
+                        </a>
+                    </div>
                 </div>
             </div>
-        </div>
-    </nav>
+        </nav>
 
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
-        <!-- Table Info -->
-        <div class="bg-white rounded-lg shadow-sm mb-6 p-6">
-            <div class="flex items-center justify-between">
-                <div>
-                    <h2 class="text-2xl font-bold text-gray-900">
-                        <i class="fas fa-table mr-2"></i>{{.table}}
-                    </h2>
-                    <p class="text-gray-600 mt-1">Table in {{.database}} database</p>
-                </div>
-                <div class="text-right">
-                    <div class="text-sm text-gray-500">
-                        {{if .data}}
-                            <div></div><i class="fas fa-list-ol mr-1"></i>{{len .data}} rows displayed</div>
-                        {{else}}
+        <div class="max-w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
+            <!-- Table Header with Action Buttons -->
+            <div class="bg-white rounded-lg shadow-sm mb-6">
+                <div class="px-6 py-4 border-b border-gray-200">
+                    <div class="flex items-center justify-between">
+                        <div>
+                            <h2 class="text-2xl font-bold text-gray-900 flex items-center">
+                                <i class="fas fa-table mr-3"></i>
+                                {{.table}}
+                                {{if .is_historical}}
+                                <span class="text-lg text-orange-600 font-medium ml-2">@ {{.commit_short}}</span>
+                                {{end}}
+                            </h2>
+                            <p class="text-gray-600 mt-1">
+                                {{if .is_historical}}
+                                <i class="fas fa-history mr-1"></i>
+                                Viewing historical table data at commit {{.commit_short}}
+                                <a href="/users/{{.database_owner}}/{{.database}}/tables/{{.table}}"
+                                   class="ml-2 text-blue-600 hover:text-blue-700">
+                                    <i class="fas fa-arrow-right mr-1"></i>Return to current
+                                </a>
+                                {{else}}
+                                Table in {{.database}} database
+                                {{end}}
+                            </p>
+                        </div>
+                        <div class="text-right text-sm text-gray-500">
+                            {{if .data}}
+                            <div><i class="fas fa-list-ol mr-1"></i>{{len .data}} rows displayed</div>
+                            <div class="text-xs text-gray-400 mt-1">Limited to first 100 rows</div>
+                            {{else}}
                             <div><i class="fas fa-list-ol mr-1"></i>No data</div>
+                            {{end}}
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Action Buttons Bar -->
+                <div class="px-6 py-3 bg-gray-50 rounded-b-lg">
+                    <div class="flex items-center justify-between">
+                        <div class="flex items-center space-x-3">
+                            <a
+                                href="/users/{{.database_owner}}/{{.database}}/sql{{if .commit}}?commit={{.commit}}{{end}}"
+                                class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-md text-sm flex items-center"
+                            >
+                                <i class="fas fa-terminal mr-2"></i>SQL
+                            </a>
+                            <button
+                                onclick="exportCSV()"
+                                class="bg-green-600 hover:bg-green-700 text-white px-4 py-2 rounded-md text-sm flex items-center"
+                            >
+                                <i class="fas fa-download mr-2"></i>Export CSV
+                            </button>
+                            <button
+                                onclick="showSchema()"
+                                class="bg-purple-600 hover:bg-purple-700 text-white px-4 py-2 rounded-md text-sm flex items-center"
+                            >
+                                <i class="fas fa-code mr-2"></i>Schema
+                            </button>
+                            <button
+                                onclick="showHistory()"
+                                class="bg-orange-600 hover:bg-orange-700 text-white px-4 py-2 rounded-md text-sm flex items-center"
+                            >
+                                <i class="fas fa-history mr-2"></i>History
+                            </button>
+                        </div>
+                        <a
+                            href="/users/{{.database_owner}}/{{.database}}/tables{{if .commit}}?commit={{.commit}}{{end}}"
+                            class="text-gray-600 hover:text-gray-800 px-3 py-2 text-sm flex items-center"
+                        >
+                            <i class="fas fa-arrow-left mr-2"></i>Back to Database
+                        </a>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Data Table -->
+            <div class="bg-white rounded-lg shadow-sm overflow-hidden">
+                {{if .data}}
+                    <div class="table-scroll">
+                        <table class="min-w-full data-table">
+                            <thead>
+                                <tr class="table-fixed-header">
+                                    {{range $key, $value := index .data 0}}
+                                    <th class="px-4 py-3 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider border-r border-gray-200 last:border-r-0 bg-white">
+                                        <div class="flex items-center">
+                                            <i class="fas fa-columns mr-2 text-gray-400"></i>
+                                            {{$key}}
+                                        </div>
+                                    </th>
+                                    {{end}}
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-gray-200">
+                                {{range .data}}
+                                <tr class="hover:bg-gray-50">
+                                    {{range $key, $value := .}}
+                                    <td class="px-4 py-3 text-sm border-r border-gray-100 last:border-r-0 max-w-xs">
+                                        <div class="truncate" title="{{if $value}}{{$value}}{{else}}NULL{{end}}">
+                                            {{if $value}}
+                                                <span class="text-gray-900">{{$value}}</span>
+                                            {{else}}
+                                                <span class="text-gray-400 italic">NULL</span>
+                                            {{end}}
+                                        </div>
+                                    </td>
+                                    {{end}}
+                                </tr>
+                                {{end}}
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <!-- Table Footer -->
+                    <div class="px-6 py-3 bg-gray-50 border-t border-gray-200 text-sm text-gray-600">
+                        <div class="flex items-center justify-between">
+                            <div></div>
+                                Showing {{len .data}} rows
+                                {{if eq (len .data) 100}}
+                                <span class="text-orange-600 ml-2">
+                                    <i class="fas fa-exclamation-triangle mr-1"></i>
+                                    Results limited to first 100 rows
+                                </span>
+                                {{end}}
+                            </div>
+                            <div class="flex items-center space-x-4 text-xs text-gray-500">
+                                <span><i class="fas fa-info-circle mr-1"></i>Use SQL tab for custom queries and larger results</span>
+                            </div>
+                        </div>
+                    </div>
+                {{else}}
+                    <div class="text-center py-16">
+                        <i class="fas fa-table text-gray-300 text-6xl mb-6"></i>
+                        <h3 class="text-xl font-medium text-gray-900 mb-2">No data found</h3>
+                        <p class="text-gray-500 mb-6">This table appears to be empty{{if .is_historical}} at this commit{{end}}.</p>
+                        {{if not .is_historical}}
+                        <div class="flex justify-center space-x-3">
+                            <a
+                                href="/users/{{.database_owner}}/{{.database}}/sql"
+                                class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-md text-sm"
+                            >
+                                <i class="fas fa-terminal mr-2"></i>Query with SQL
+                            </a>
+                            <button
+                                onclick="showSchema()"
+                                class="bg-gray-600 hover:bg-gray-700 text-white px-4 py-2 rounded-md text-sm"
+                            >
+                                <i class="fas fa-code mr-2"></i>View Schema
+                            </button>
+                        </div>
                         {{end}}
                     </div>
-                </div>
+                {{end}}
             </div>
         </div>
 
-        <!-- Table Data -->
-        <div class="bg-white rounded-lg shadow-sm">
-            <div class="px-6 py-4 border-b border-gray-200">
-                <h3 class="text-lg font-medium text-gray-900">Data</h3>
-            </div>
+        <!-- Modals and Scripts -->
+        <script>
+            function showNotification(message, type = 'info') {
+                const notification = document.createElement('div');
+                notification.className = `fixed top-4 right-4 p-4 rounded-lg shadow-lg z-50 ${
+                    type === 'error' ? 'bg-red-500' :
+                    type === 'success' ? 'bg-green-500' :
+                    'bg-blue-500'
+                } text-white max-w-sm`;
 
-            {{if .data}}
-                <div class="table-scroll">
-                    <table class="min-w-full divide-y divide-gray-200">
-                        <thead class="bg-gray-50">
-                            <tr>
-                                {{range $key, $value := index .data 0}}
-                                <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                                    {{$key}}
-                                </th>
-                                {{end}}
-                            </tr>
-                        </thead>
-                        <tbody class="bg-white divide-y divide-gray-200">
-                            {{range .data}}
-                            <tr class="hover:bg-gray-50">
-                                {{range $key, $value := .}}
-                                <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
-                                    {{if $value}}{{$value}}{{else}}<span class="text-gray-400">NULL</span>{{end}}
-                                </td>
-                                {{end}}
-                            </tr>
-                            {{end}}
-                        </tbody>
-                    </table>
-                </div>
-            {{else}}
-                <div class="text-center py-12">
-                    <i class="fas fa-table text-gray-400 text-4xl mb-4"></i>
-                    <h3 class="text-lg font-medium text-gray-900 mb-2">No data found</h3>
-                    <p class="text-gray-500">This table appears to be empty or there was an error loading the data.</p>
-                </div>
-            {{end}}
-        </div>
-
-        <!-- Actions -->
-        <div class="mt-6 bg-white rounded-lg shadow-sm p-6">
-            <h3 class="text-lg font-medium text-gray-900 mb-4">Table Actions</h3>
-            <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
-                <button class="flex items-center p-3 border border-gray-200 rounded-lg hover:shadow-md transition-shadow">
-                    <i class="fas fa-search text-blue-600 mr-3"></i>
-                    <div class="text-left">
-                        <p class="font-medium">Query Table</p>
-                        <p class="text-sm text-gray-500">Run SQL queries</p>
+                notification.innerHTML = `
+                    <div class="flex items-center">
+                        <i class="fas fa-${type === 'success' ? 'check' : type === 'error' ? 'exclamation-triangle' : 'info-circle'} mr-2"></i>
+                        <span>${message}</span>
                     </div>
-                </button>
-                <button class="flex items-center p-3 border border-gray-200 rounded-lg hover:shadow-md transition-shadow">
-                    <i class="fas fa-download text-green-600 mr-3"></i>
-                    <div class="text-left">
-                        <p class="font-medium">Export Data</p>
-                        <p class="text-sm text-gray-500">Download as CSV</p>
+                `;
+
+                document.body.appendChild(notification);
+
+                setTimeout(() => {
+                    notification.remove();
+                }, 4000);
+            }
+
+            function exportCSV() {
+                // TODO: Implement CSV export functionality
+                showNotification('CSV export functionality coming soon!', 'info');
+            }
+
+            function showSchema() {
+                // TODO: Implement schema view modal
+                showNotification('Schema view functionality coming soon!', 'info');
+            }
+
+            function showHistory() {
+                // TODO: Implement table history view
+                showNotification('Table history functionality coming soon!', 'info');
+            }
+
+            // Keyboard shortcuts
+            document.addEventListener('keydown', function(e) {
+                if (e.ctrlKey || e.metaKey) {
+                    switch(e.key) {
+                        case 'e':
+                            e.preventDefault();
+                            exportCSV();
+                            break;
+                        case 'q':
+                            e.preventDefault();
+                            window.location.href = '/users/{{.database_owner}}/{{.database}}/sql{{if .commit}}?commit={{.commit}}{{end}}';
+                            break;
+                    }
+                }
+
+                if (e.key === 'Escape') {
+                    window.location.href = '/users/{{.database_owner}}/{{.database}}/tables{{if .commit}}?commit={{.commit}}{{end}}';
+                }
+            });
+
+            // Add tooltips for keyboard shortcuts
+            document.addEventListener('DOMContentLoaded', function() {
+                const tooltip = document.createElement('div');
+                tooltip.className = 'fixed bottom-4 right-4 bg-gray-800 text-white text-xs px-3 py-2 rounded-lg opacity-75 pointer-events-none z-40';
+                tooltip.innerHTML = `
+                    <div class="space-y-1">
+                        <div></div><kbd class="bg-gray-700 px-1 rounded">Ctrl+Q</kbd> SQL</div>
+                        <div><kbd class="bg-gray-700 px-1 rounded">Ctrl+E</kbd> Export</div>
+                        <div><kbd class="bg-gray-700 px-1 rounded">Esc</kbd> Back</div>
                     </div>
-                </button>
-                <button class="flex items-center p-3 border border-gray-200 rounded-lg hover:shadow-md transition-shadow">
-                    <i class="fas fa-code text-purple-600 mr-3"></i>
-                    <div class="text-left">
-                        <p class="font-medium">Table Schema</p>
-                        <p class="text-sm text-gray-500">View structure</p>
-                    </div>
-                </button>
-                <button class="flex items-center p-3 border border-gray-200 rounded-lg hover:shadow-md transition-shadow">
-                    <i class="fas fa-history text-orange-600 mr-3"></i>
-                    <div class="text-left">
-                        <p class="font-medium">Table History</p>
-                        <p class="text-sm text-gray-500">See changes</p>
-                    </div>
-                </button>
-            </div>
-        </div>
+                `;
 
-        <!-- Navigation -->
-        <div class="mt-6 flex justify-between">
-            <a href="/users/{{.database_owner}}/{{.database}}" class="inline-flex items-center px-4 py-2 border border-gray-300 rounded-md shadow-sm text-sm font-medium text-gray-700 bg-white hover:bg-gray-50">
-                <i class="fas fa-arrow-left mr-2"></i>
-                Back to {{.database}}
-            </a>
+                // Show tooltip on hover over action buttons
+                let tooltipTimeout;
+                document.querySelectorAll('button, a').forEach(element => {
+                    element.addEventListener('mouseenter', function() {
+                        clearTimeout(tooltipTimeout);
+                        document.body.appendChild(tooltip);
+                    });
 
-            {{if .data}}
-            <div class="text-sm text-gray-500 flex items-center">
-                Showing first 100 rows • <a href="#" class="text-blue-600 hover:text-blue-700 ml-1">Load more</a>
-            </div>
-            {{end}}
-        </div>
-    </div>
-
-    <script src="https://unpkg.com/alpinejs@3.x.x/dist/cdn.min.js" defer></script>
-    <script>
-        // Simple notification system
-        function showNotification(message, type = 'info') {
-            const notification = document.createElement('div');
-            notification.className = `fixed top-4 right-4 p-4 rounded-lg shadow-lg z-50 ${
-                type === 'error' ? 'bg-red-500' :
-                type === 'success' ? 'bg-green-500' :
-                'bg-blue-500'
-            } text-white`;
-            notification.textContent = message;
-
-            document.body.appendChild(notification);
-
-            setTimeout(() => {
-                notification.remove();
-            }, 3000);
-        }
-    </script>
-</body>
+                    element.addEventListener('mouseleave', function() {
+                        tooltipTimeout = setTimeout(() => {
+                            if (tooltip.parentNode) {
+                                tooltip.remove();
+                            }
+                        }, 1000);
+                    });
+                });
+            });
+        </script>
+    </body>
 </html>

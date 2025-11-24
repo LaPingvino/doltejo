@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -375,10 +376,8 @@ func (s *Service) handleCommitsPage(c *gin.Context) {
 	}
 
 	// Generate clone information
-	serverHost := strings.Split(c.Request.Host, ":")[0]
-	webServerPort := s.config.Server.Port
 	isPublic := true
-	cloneInfo := s.dolt.GetCloneInfo(userDbPath, serverHost, webServerPort, isPublic)
+	cloneInfo := s.dolt.GetCloneInfo(userDbPath, isPublic)
 
 	// Prepare title and database info
 	title := "Commits - " + dbName + " - " + profileUsername + " - Doltejo"
@@ -862,7 +861,7 @@ func (s *Service) isValidDoltDatabase(userDbDir, dbName string) bool {
 
 // countUserDatabases counts valid Dolt databases for a user
 func (s *Service) countUserDatabases(username string) int {
-	userDbDir := "./data/databases/" + username
+	userDbDir := filepath.Join(s.dolt.GetDataPath(), username)
 	entries, err := os.ReadDir(userDbDir)
 	if err != nil {
 		return 0
@@ -880,6 +879,7 @@ func (s *Service) countUserDatabases(username string) int {
 
 // getAllUsers gets all users from the database
 func (s *Service) getAllUsers() ([]map[string]interface{}, error) {
+	// Get users from database
 	rows, err := s.db.GetDB().Query("SELECT username, email, is_admin FROM users WHERE 1=1 ORDER BY username")
 	if err != nil {
 		return nil, fmt.Errorf("failed to query users: %w", err)
@@ -887,6 +887,8 @@ func (s *Service) getAllUsers() ([]map[string]interface{}, error) {
 	defer rows.Close()
 
 	var users []map[string]interface{}
+	dbUsers := make(map[string]bool) // Track which users come from database
+
 	for rows.Next() {
 		var username, email string
 		var isAdmin bool
@@ -899,12 +901,59 @@ func (s *Service) getAllUsers() ([]map[string]interface{}, error) {
 		dbCount := s.countUserDatabases(username)
 
 		users = append(users, map[string]interface{}{
-			"username": username,
-			"email":    email,
-			"is_admin": isAdmin,
-			"db_count": dbCount,
+			"username":     username,
+			"email":        email,
+			"is_admin":     isAdmin,
+			"db_count":     dbCount,
+			"is_real_user": true,
 		})
+
+		dbUsers[username] = true
 	}
+
+	// Add pseudo-users from filesystem directories that contain databases
+	dataPath := s.dolt.GetDataPath()
+	entries, err := os.ReadDir(dataPath)
+	if err != nil {
+		// If we can't read the directory, just return the database users
+		return users, nil
+	}
+
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+
+		username := entry.Name()
+
+		// Skip if this is already a real user from the database
+		if dbUsers[username] {
+			continue
+		}
+
+		// Skip system directories
+		if username == ".dolt" || strings.HasPrefix(username, ".") {
+			continue
+		}
+
+		// Check if this directory contains databases
+		dbCount := s.countUserDatabases(username)
+		if dbCount > 0 {
+			users = append(users, map[string]interface{}{
+				"username":     username,
+				"email":        username + "@filesystem", // Placeholder email
+				"is_admin":     false,
+				"db_count":     dbCount,
+				"is_real_user": false,
+				"is_pseudo":    true,
+			})
+		}
+	}
+
+	// Sort users by username
+	sort.Slice(users, func(i, j int) bool {
+		return users[i]["username"].(string) < users[j]["username"].(string)
+	})
 
 	return users, nil
 }
@@ -1110,10 +1159,8 @@ func (s *Service) handleDatabaseTablesPage(c *gin.Context) {
 	}
 
 	// Generate clone information
-	serverHost := strings.Split(c.Request.Host, ":")[0]
-	webServerPort := s.config.Server.Port
 	isPublic := true
-	cloneInfo := s.dolt.GetCloneInfo(userDbPath, serverHost, webServerPort, isPublic)
+	cloneInfo := s.dolt.GetCloneInfo(userDbPath, isPublic)
 
 	// Prepare title and database info
 	title := dbName + " - Tables - " + profileUsername + " - Doltejo"

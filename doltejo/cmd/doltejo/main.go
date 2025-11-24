@@ -67,7 +67,7 @@ func main() {
 	log.Printf("🔐 Auth method: %s", cfg.Auth.Method)
 
 	// Initialize Dolt service
-	doltService, err := dolt.New(cfg.Dolt.DataPath)
+	doltService, err := dolt.New(cfg.Dolt.DataPath, cfg)
 	if err != nil {
 		log.Fatal("Failed to initialize Dolt service:", err)
 	}

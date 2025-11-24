@@ -1,0 +1,7 @@
+# Systemd sysusers configuration for Doltejo
+# This file creates the necessary system user and group for the doltejo service
+
+#Type Name     ID             GECOS                 Home directory    Shell
+u     doltejo  -              "Doltejo Service"     /var/lib/doltejo  /usr/bin/nologin
+g     doltejo  -              -                     -                 -
+m     doltejo  doltejo        -                     -                 -

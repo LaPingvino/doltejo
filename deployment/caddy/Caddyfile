@@ -1,0 +1,17 @@
+# Caddyfile for Doltejo
+# Replace your-domain.com with your actual domain
+
+your-domain.com {
+    # Web interface on port 3001
+    reverse_proxy localhost:3001
+
+    # Clone operations on port 3000
+    handle_path /clone/* {
+        reverse_proxy localhost:3000
+    }
+}
+
+# Optional: redirect www to non-www
+www.your-domain.com {
+    redir https://your-domain.com{uri}
+}

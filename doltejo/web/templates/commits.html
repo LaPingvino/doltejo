@@ -116,8 +116,30 @@
                         <div class="flex items-start justify-between">
                             <div class="flex-1">
                                 <div class="flex items-center mb-2">
-                                    <h4 class="font-medium text-gray-900 mr-3">
-                                        {{.Message}}
+                                    <h4
+                                        class="font-medium text-gray-900 mr-3 flex-1"
+                                    >
+                                        <span
+                                            class="commit-message-short"
+                                            id="short-{{.Hash}}"
+                                        >
+                                            {{truncateCommit .Message 80}}
+                                        </span>
+                                        <span
+                                            class="commit-message-full hidden"
+                                            id="full-{{.Hash}}"
+                                        >
+                                            {{.Message}}
+                                        </span>
+                                        {{if gt (len .Message) 80}}
+                                        <button
+                                            onclick="toggleCommitMessage('{{.Hash}}')"
+                                            class="text-blue-600 hover:text-blue-700 text-xs ml-2 expand-btn"
+                                            id="expand-{{.Hash}}"
+                                        >
+                                            ...more
+                                        </button>
+                                        {{end}}
                                     </h4>
                                     <span
                                         class="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-gray-100 text-gray-800"
@@ -375,6 +397,25 @@
     // Create new commit modal
     function showCommitModal() {
         showNotification("New commit interface coming soon!", "info");
+    }
+
+    // Toggle commit message expansion
+    function toggleCommitMessage(hash) {
+        const shortMsg = document.getElementById(`short-${hash}`);
+        const fullMsg = document.getElementById(`full-${hash}`);
+        const expandBtn = document.getElementById(`expand-${hash}`);
+
+        if (shortMsg.classList.contains("hidden")) {
+            // Currently showing full, switch to short
+            shortMsg.classList.remove("hidden");
+            fullMsg.classList.add("hidden");
+            expandBtn.textContent = "...more";
+        } else {
+            // Currently showing short, switch to full
+            shortMsg.classList.add("hidden");
+            fullMsg.classList.remove("hidden");
+            expandBtn.textContent = "less";
+        }
     }
 
     // Create new branch modal

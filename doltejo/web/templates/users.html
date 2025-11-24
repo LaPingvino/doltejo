@@ -144,10 +144,10 @@
                             >
                                 <div class="flex items-start">
                                     <div
-                                        class="h-12 w-12 bg-blue-100 rounded-full flex items-center justify-center mr-4"
+                                        class="h-12 w-12 {{if .is_pseudo}}bg-orange-100{{else}}bg-blue-100{{end}} rounded-full flex items-center justify-center mr-4"
                                     >
                                         <i
-                                            class="fas fa-user text-blue-600"
+                                            class="fas {{if .is_pseudo}}fa-database{{else}}fa-user{{end}} {{if .is_pseudo}}text-orange-600{{else}}text-blue-600{{end}}"
                                         ></i>
                                     </div>
                                     <div class="flex-1 min-w-0">
@@ -168,6 +168,15 @@
                                             >
                                                 <i class="fas fa-crown mr-1"></i
                                                 >Admin
+                                            </span>
+                                            {{else if .is_pseudo}}
+                                            <span
+                                                class="ml-2 inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-orange-100 text-orange-800"
+                                            >
+                                                <i
+                                                    class="fas fa-folder mr-1"
+                                                ></i
+                                                >Data
                                             </span>
                                             {{end}}
                                         </div>

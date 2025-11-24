@@ -1,0 +1,13 @@
+# tmpfiles.d configuration for Doltejo
+# This file creates the necessary runtime directories for the doltejo service
+
+# Type Path                    Mode UID      GID      Age Argument
+d      /run/doltejo            0755 doltejo  doltejo  -   -
+d      /var/lib/doltejo        0750 doltejo  doltejo  -   -
+d      /var/lib/doltejo/data   0750 doltejo  doltejo  -   -
+d      /var/lib/doltejo/databases 0750 doltejo doltejo -   -
+d      /var/log/doltejo        0755 doltejo  doltejo  -   -
+d      /etc/doltejo            0755 root     root     -   -
+
+# Create PID file with correct permissions
+f      /run/doltejo/doltejo.pid 0644 doltejo doltejo  -   -
