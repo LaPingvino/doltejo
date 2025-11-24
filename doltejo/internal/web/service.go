@@ -300,8 +300,22 @@ func (s *Service) handleTablePage(c *gin.Context) {
 	// Construct user-prefixed database path
 	userDbPath := profileUsername + "/" + dbName
 
-	// Get table data (limit to 100 rows for now)
-	data, err := s.dolt.GetTableData(userDbPath, tableName, 100)
+	// Check for commit parameter for historical data viewing
+	commitHash := c.Query("commit")
+	var data []map[string]interface{}
+	var err error
+	var title string
+
+	if commitHash != "" {
+		// Get table data at specific commit
+		data, err = s.dolt.GetTableDataAtCommit(userDbPath, tableName, commitHash, 100)
+		title = tableName + " @ " + commitHash[:8] + " - " + dbName + " - " + profileUsername + " - Doltejo"
+	} else {
+		// Get current table data
+		data, err = s.dolt.GetTableData(userDbPath, tableName, 100)
+		title = tableName + " - " + dbName + " - " + profileUsername + " - Doltejo"
+	}
+
 	if err != nil {
 		c.HTML(http.StatusInternalServerError, "base.html", gin.H{
 			"title": "Error",
@@ -310,14 +324,23 @@ func (s *Service) handleTablePage(c *gin.Context) {
 		return
 	}
 
-	c.HTML(http.StatusOK, "table.html", gin.H{
-		"title":          tableName + " - " + dbName + " - " + profileUsername + " - Doltejo",
+	templateData := gin.H{
+		"title":          title,
 		"database":       dbName,
 		"database_owner": profileUsername,
 		"table":          tableName,
 		"data":           data,
 		"owner":          profileUsername,
-	})
+	}
+
+	// Add commit info if viewing historical data
+	if commitHash != "" {
+		templateData["commit"] = commitHash
+		templateData["commit_short"] = commitHash[:8]
+		templateData["is_historical"] = true
+	}
+
+	c.HTML(http.StatusOK, "table.html", templateData)
 }
 
 func (s *Service) handleCommitsPage(c *gin.Context) {
@@ -338,6 +361,9 @@ func (s *Service) handleCommitsPage(c *gin.Context) {
 	// Construct user-prefixed database path
 	userDbPath := profileUsername + "/" + dbName
 
+	// Check for commit parameter for historical context
+	commitHash := c.Query("commit")
+
 	// Get navigation data
 	navData, err := s.getNavigationData(userDbPath)
 	if err != nil {
@@ -354,14 +380,26 @@ func (s *Service) handleCommitsPage(c *gin.Context) {
 	isPublic := true
 	cloneInfo := s.dolt.GetCloneInfo(userDbPath, serverHost, webServerPort, isPublic)
 
+	// Prepare title and database info
+	title := "Commits - " + dbName + " - " + profileUsername + " - Doltejo"
+	databaseInfo := gin.H{
+		"name":        dbName,
+		"owner":       profileUsername,
+		"branch":      navData["current_branch"],
+		"has_changes": navData["has_changes"],
+	}
+
+	// Add commit info if viewing historical context
+	if commitHash != "" {
+		title = dbName + " @ " + commitHash[:8] + " - Commits - " + profileUsername + " - Doltejo"
+		databaseInfo["commit"] = commitHash
+		databaseInfo["commit_short"] = commitHash[:8]
+		databaseInfo["is_historical"] = true
+	}
+
 	c.HTML(http.StatusOK, "database.html", gin.H{
-		"title": "Commits - " + dbName + " - " + profileUsername + " - Doltejo",
-		"database": gin.H{
-			"name":        dbName,
-			"owner":       profileUsername,
-			"branch":      navData["current_branch"],
-			"has_changes": navData["has_changes"],
-		},
+		"title":         title,
+		"database":      databaseInfo,
 		"tables":        navData["tables"],
 		"commits":       navData["commits"],
 		"branches":      navData["branches"],
@@ -1038,7 +1076,25 @@ func (s *Service) handleDatabaseTablesPage(c *gin.Context) {
 	}
 
 	userDbPath := profileUsername + "/" + dbName
-	// Get navigation data
+
+	// Check for commit parameter for historical data viewing
+	commitHash := c.Query("commit")
+	var tables []dolt.TableInfo
+	var err error
+
+	if commitHash != "" {
+		// Get tables at specific commit
+		tables, err = s.dolt.GetTablesAtCommit(userDbPath, commitHash)
+		if err != nil {
+			c.HTML(http.StatusInternalServerError, "base.html", gin.H{
+				"title": "Error",
+				"error": "Failed to load tables at commit: " + err.Error(),
+			})
+			return
+		}
+	}
+
+	// Get navigation data (always current for navigation counts)
 	navData, err := s.getNavigationData(userDbPath)
 	if err != nil {
 		c.HTML(http.StatusInternalServerError, "base.html", gin.H{
@@ -1048,20 +1104,37 @@ func (s *Service) handleDatabaseTablesPage(c *gin.Context) {
 		return
 	}
 
+	// Use historical tables if commit specified, otherwise use current tables
+	if commitHash != "" {
+		navData["tables"] = tables
+	}
+
 	// Generate clone information
 	serverHost := strings.Split(c.Request.Host, ":")[0]
 	webServerPort := s.config.Server.Port
 	isPublic := true
 	cloneInfo := s.dolt.GetCloneInfo(userDbPath, serverHost, webServerPort, isPublic)
 
+	// Prepare title and database info
+	title := dbName + " - Tables - " + profileUsername + " - Doltejo"
+	databaseInfo := gin.H{
+		"name":        dbName,
+		"owner":       profileUsername,
+		"branch":      navData["current_branch"],
+		"has_changes": navData["has_changes"],
+	}
+
+	// Add commit info if viewing historical data
+	if commitHash != "" {
+		title = dbName + " @ " + commitHash[:8] + " - Tables - " + profileUsername + " - Doltejo"
+		databaseInfo["commit"] = commitHash
+		databaseInfo["commit_short"] = commitHash[:8]
+		databaseInfo["is_historical"] = true
+	}
+
 	c.HTML(http.StatusOK, "database.html", gin.H{
-		"title": dbName + " - Tables - " + profileUsername + " - Doltejo",
-		"database": gin.H{
-			"name":        dbName,
-			"owner":       profileUsername,
-			"branch":      navData["current_branch"],
-			"has_changes": navData["has_changes"],
-		},
+		"title":         title,
+		"database":      databaseInfo,
 		"tables":        navData["tables"],
 		"commits":       navData["commits"],
 		"branches":      navData["branches"],
@@ -1090,6 +1163,9 @@ func (s *Service) handleDatabaseBranchesPage(c *gin.Context) {
 
 	userDbPath := profileUsername + "/" + dbName
 
+	// Check for commit parameter for historical context
+	commitHash := c.Query("commit")
+
 	// Get navigation data
 	navData, err := s.getNavigationData(userDbPath)
 	if err != nil {
@@ -1100,14 +1176,26 @@ func (s *Service) handleDatabaseBranchesPage(c *gin.Context) {
 		return
 	}
 
+	// Prepare title and database info
+	title := dbName + " - Branches - " + profileUsername + " - Doltejo"
+	databaseInfo := gin.H{
+		"name":        dbName,
+		"owner":       profileUsername,
+		"branch":      navData["current_branch"],
+		"has_changes": navData["has_changes"],
+	}
+
+	// Add commit info if viewing historical context
+	if commitHash != "" {
+		title = dbName + " @ " + commitHash[:8] + " - Branches - " + profileUsername + " - Doltejo"
+		databaseInfo["commit"] = commitHash
+		databaseInfo["commit_short"] = commitHash[:8]
+		databaseInfo["is_historical"] = true
+	}
+
 	c.HTML(http.StatusOK, "database.html", gin.H{
-		"title": dbName + " - Branches - " + profileUsername + " - Doltejo",
-		"database": gin.H{
-			"name":        dbName,
-			"owner":       profileUsername,
-			"branch":      navData["current_branch"],
-			"has_changes": navData["has_changes"],
-		},
+		"title":         title,
+		"database":      databaseInfo,
 		"tables":        navData["tables"],
 		"commits":       navData["commits"],
 		"branches":      navData["branches"],
@@ -1145,21 +1233,36 @@ func (s *Service) handleDatabaseStatusPage(c *gin.Context) {
 		return
 	}
 
+	// Check for commit parameter for historical context
+	commitHash := c.Query("commit")
+
 	// Get last commit hash if available
 	lastCommit := ""
 	if commits, ok := navData["commits"].([]dolt.CommitInfo); ok && len(commits) > 0 {
 		lastCommit = commits[0].Hash[:8]
 	}
 
+	// Prepare title and database info
+	title := dbName + " - Status - " + profileUsername + " - Doltejo"
+	databaseInfo := gin.H{
+		"name":        dbName,
+		"owner":       profileUsername,
+		"branch":      navData["current_branch"],
+		"has_changes": navData["has_changes"],
+		"last_commit": lastCommit,
+	}
+
+	// Add commit info if viewing historical context
+	if commitHash != "" {
+		title = dbName + " @ " + commitHash[:8] + " - Status - " + profileUsername + " - Doltejo"
+		databaseInfo["commit"] = commitHash
+		databaseInfo["commit_short"] = commitHash[:8]
+		databaseInfo["is_historical"] = true
+	}
+
 	c.HTML(http.StatusOK, "database.html", gin.H{
-		"title": dbName + " - Status - " + profileUsername + " - Doltejo",
-		"database": gin.H{
-			"name":        dbName,
-			"owner":       profileUsername,
-			"branch":      navData["current_branch"],
-			"has_changes": navData["has_changes"],
-			"last_commit": lastCommit,
-		},
+		"title":         title,
+		"database":      databaseInfo,
 		"status":        navData["status"],
 		"tables":        navData["tables"],
 		"commits":       navData["commits"],

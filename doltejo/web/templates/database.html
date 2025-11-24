@@ -79,9 +79,21 @@
                     <div>
                         <h2 class="text-2xl font-bold text-gray-900">
                             {{.database.name}}
+                            {{if .database.is_historical}}
+                            <span class="text-lg text-orange-600 font-medium">@ {{.database.commit_short}}</span>
+                            {{end}}
                         </h2>
                         <p class="text-gray-600 mt-1">
+                            {{if .database.is_historical}}
+                            <i class="fas fa-history mr-1"></i>
+                            Viewing historical data at commit {{.database.commit_short}}
+                            <a href="/users/{{.database.owner}}/{{.database.name}}/tables"
+                               class="ml-2 text-blue-600 hover:text-blue-700">
+                                <i class="fas fa-arrow-right mr-1"></i>Return to current
+                            </a>
+                            {{else}}
                             {{.database.description}}
+                            {{end}}
                         </p>
                     </div>
                     <div class="text-right">
@@ -119,28 +131,28 @@
                     <div class="flex justify-between items-center px-6">
                         <nav class="flex space-x-8" aria-label="Tabs">
                             <a
-                                href="/users/{{.database.owner}}/{{.database.name}}/tables"
+                                href="/users/{{.database.owner}}/{{.database.name}}/tables{{if .database.commit}}?commit={{.database.commit}}{{end}}"
                                 class="py-4 px-1 font-medium text-sm {{if eq .active_tab "tables"}}tab-active{{else}}text-gray-500 hover:text-gray-700{{end}}"
                             >
                                 <i class="fas fa-table mr-1"></i>Tables
                                 {{if .tables}}({{len .tables}}){{else}}(0){{end}}
                             </a>
                             <a
-                                href="/users/{{.database.owner}}/{{.database.name}}/commits"
+                                href="/users/{{.database.owner}}/{{.database.name}}/commits{{if .database.commit}}?commit={{.database.commit}}{{end}}"
                                 class="py-4 px-1 font-medium text-sm {{if eq .active_tab "commits"}}tab-active{{else}}text-gray-500 hover:text-gray-700{{end}}"
                             >
                                 <i class="fas fa-code-branch mr-1"></i>History
                                 {{if .commits}}({{len .commits}}){{else}}(0){{end}}
                             </a>
                             <a
-                                href="/users/{{.database.owner}}/{{.database.name}}/branches"
+                                href="/users/{{.database.owner}}/{{.database.name}}/branches{{if .database.commit}}?commit={{.database.commit}}{{end}}"
                                 class="py-4 px-1 font-medium text-sm {{if eq .active_tab "branches"}}tab-active{{else}}text-gray-500 hover:text-gray-700{{end}}"
                             >
                                 <i class="fas fa-project-diagram mr-1"></i>Branches
                                 {{if .branches}}({{len .branches}}){{else}}(0){{end}}
                             </a>
                             <a
-                                href="/users/{{.database.owner}}/{{.database.name}}/status"
+                                href="/users/{{.database.owner}}/{{.database.name}}/status{{if .database.commit}}?commit={{.database.commit}}{{end}}"
                                 class="py-4 px-1 font-medium text-sm {{if eq .active_tab "status"}}tab-active{{else}}text-gray-500 hover:text-gray-700{{end}}"
                             >
                                 <i class="fas fa-info-circle mr-1"></i>Status
@@ -150,7 +162,7 @@
                         <!-- Action Buttons -->
                         <div class="flex items-center space-x-2">
                             <a
-                                href="/users/{{.database.owner}}/{{.database.name}}/sql"
+                                href="/users/{{.database.owner}}/{{.database.name}}/sql{{if .database.commit}}?commit={{.database.commit}}{{end}}"
                                 class="bg-blue-600 hover:bg-blue-700 text-white px-3 py-1 rounded-md text-sm flex items-center"
                             >
                                 <i class="fas fa-terminal mr-1"></i>SQL
@@ -178,7 +190,7 @@
                                 <div>
                                     <h3 class="font-medium text-gray-900">
                                         <a
-                                            href="/users/{{$.database.owner}}/{{$.database.name}}/tables/{{.Name}}"
+                                            href="/users/{{$.database.owner}}/{{$.database.name}}/tables/{{.Name}}{{if $.database.commit}}?commit={{$.database.commit}}{{end}}"
                                             class="text-blue-600 hover:text-blue-700"
                                         >
                                             <i class="fas fa-table mr-2"></i
@@ -194,7 +206,7 @@
                                         >{{.Schema}}</span
                                     >
                                     <a
-                                        href="/users/{{$.database.owner}}/{{$.database.name}}/tables/{{.Name}}"
+                                        href="/users/{{$.database.owner}}/{{$.database.name}}/tables/{{.Name}}{{if $.database.commit}}?commit={{$.database.commit}}{{end}}"
                                         class="text-blue-600 hover:text-blue-700"
                                     >
                                         <i class="fas fa-eye"></i>

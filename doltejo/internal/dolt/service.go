@@ -262,6 +262,139 @@ func (s *Service) GetTables(dbName string) ([]TableInfo, error) {
 	return tables, nil
 }
 
+// GetTablesAtCommit returns all tables for a database at a specific commit
+func (s *Service) GetTablesAtCommit(dbName string, commitHash string) ([]TableInfo, error) {
+	dbPath := filepath.Join(s.dataPath, dbName)
+
+	if !s.isDoltDatabase(dbPath) {
+		return nil, fmt.Errorf("database '%s' not found or invalid", dbName)
+	}
+
+	// Use SHOW TABLES AS OF to get tables at specific commit
+	query := fmt.Sprintf("SHOW TABLES AS OF '%s'", commitHash)
+
+	cmd := exec.Command("dolt", "sql", "-q", query, "-r", "csv")
+	cmd.Dir = dbPath
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		return nil, fmt.Errorf("failed to list tables at commit %s: %s", commitHash, output)
+	}
+
+	// Parse CSV output properly
+	reader := csv.NewReader(strings.NewReader(string(output)))
+	records, err := reader.ReadAll()
+	if err != nil {
+		return nil, fmt.Errorf("failed to parse CSV output: %v", err)
+	}
+
+	var tables []TableInfo
+	for i, record := range records {
+		if i == 0 { // Skip CSV header
+			continue
+		}
+
+		if len(record) < 1 {
+			continue
+		}
+
+		tableName := record[0]
+
+		// Skip system tables
+		if strings.HasPrefix(tableName, "dolt_") {
+			continue
+		}
+
+		// Get row count for this table at the commit
+		countQuery := fmt.Sprintf("SELECT COUNT(*) FROM `%s` AS OF '%s'", tableName, commitHash)
+		countCmd := exec.Command("dolt", "sql", "-q", countQuery, "-r", "csv")
+		countCmd.Dir = dbPath
+		countOutput, countErr := countCmd.CombinedOutput()
+
+		rowCount := 0
+		if countErr == nil {
+			countReader := csv.NewReader(strings.NewReader(string(countOutput)))
+			countRecords, countParseErr := countReader.ReadAll()
+			if countParseErr == nil && len(countRecords) > 1 && len(countRecords[1]) > 0 {
+				if parsed, err := strconv.Atoi(countRecords[1][0]); err == nil {
+					rowCount = parsed
+				}
+			}
+		}
+
+		tableInfo := TableInfo{
+			Name:     tableName,
+			RowCount: rowCount,
+			Schema:   fmt.Sprintf("%s @ %s", tableName, commitHash[:8]),
+		}
+
+		tables = append(tables, tableInfo)
+	}
+
+	return tables, nil
+}
+
+// GetTableDataAtCommit returns data from a table at a specific commit
+func (s *Service) GetTableDataAtCommit(dbName, tableName string, commitHash string, limit int) ([]map[string]interface{}, error) {
+	dbPath := filepath.Join(s.dataPath, dbName)
+
+	if !s.isDoltDatabase(dbPath) {
+		return nil, fmt.Errorf("database '%s' not found or invalid", dbName)
+	}
+
+	// Use AS OF syntax to query table data at specific commit
+	query := fmt.Sprintf("SELECT * FROM `%s` AS OF '%s'", tableName, commitHash)
+	if limit > 0 {
+		query += fmt.Sprintf(" LIMIT %d", limit)
+	}
+
+	cmd := exec.Command("dolt", "sql", "-q", query, "-r", "csv")
+	cmd.Dir = dbPath
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		return nil, fmt.Errorf("failed to query table %s at commit %s: %s", tableName, commitHash, output)
+	}
+
+	if strings.TrimSpace(string(output)) == "" {
+		return []map[string]interface{}{}, nil
+	}
+
+	// Parse CSV output properly
+	reader := csv.NewReader(strings.NewReader(string(output)))
+	records, err := reader.ReadAll()
+	if err != nil {
+		return nil, fmt.Errorf("failed to parse CSV output: %v", err)
+	}
+
+	if len(records) == 0 {
+		return []map[string]interface{}{}, nil
+	}
+
+	// Parse header
+	headers := records[0]
+
+	// Parse data rows
+	var data []map[string]interface{}
+	for i := 1; i < len(records); i++ {
+		record := records[i]
+		if len(record) == 0 {
+			continue
+		}
+
+		row := make(map[string]interface{})
+		for j, header := range headers {
+			if j < len(record) {
+				row[header] = record[j]
+			} else {
+				row[header] = ""
+			}
+		}
+
+		data = append(data, row)
+	}
+
+	return data, nil
+}
+
 // GetTableData returns data from a table
 func (s *Service) GetTableData(dbName, tableName string, limit int) ([]map[string]interface{}, error) {
 	dbPath := filepath.Join(s.dataPath, dbName)
