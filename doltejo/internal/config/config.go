@@ -28,8 +28,9 @@ type ServerConfig struct {
 
 // AuthConfig contains authentication settings
 type AuthConfig struct {
-	Method string `yaml:"method"` // "config" or "database"
-	Users  []User `yaml:"users"`
+	Method            string `yaml:"method"`             // "config" or "database"
+	AllowRegistration bool   `yaml:"allow_registration"` // Allow new user registrations
+	Users             []User `yaml:"users"`
 }
 
 // User represents a user in the config file
@@ -65,7 +66,8 @@ func DefaultConfig() *Config {
 			DatabasePath: "./data/doltejo.db",
 		},
 		Auth: AuthConfig{
-			Method: "config",
+			Method:            "config",
+			AllowRegistration: false,
 			Users: []User{
 				{
 					Username:     "admin",
@@ -221,6 +223,7 @@ server:
 
 auth:
   method: "config"  # Use "database" for database-based auth
+  allow_registration: false  # Set to true to allow new user registrations
   users:
     - username: "admin"
       password_hash: "$2a$10$REPLACE.WITH.REAL.BCRYPT.HASH.FROM.doltejo.hash-password.COMMAND"

@@ -86,32 +86,46 @@
                     <div class="text-center">
                         <div class="doltejo-card rounded-lg p-8 inline-block">
                             <h2 class="text-2xl font-bold text-gray-800 mb-6">
-                                Get Started
+                                Explore Doltejo
                             </h2>
-                            <div class="space-y-4">
-                                {{if not .use_config_auth}}
-                                <a
-                                    href="/register"
-                                    class="inline-block bg-blue-600 hover:bg-blue-700 text-white font-semibold py-3 px-8 rounded-lg transition duration-300 mr-4"
-                                >
-                                    <i class="fas fa-user-plus mr-2"></i>Create
-                                    Account
-                                </a>
-                                {{end}}
-                                <a
-                                    href="/login"
-                                    class="inline-block {{if .use_config_auth}}bg-blue-600 hover:bg-blue-700{{else}}bg-gray-600 hover:bg-gray-700{{end}} text-white font-semibold py-3 px-8 rounded-lg transition duration-300"
-                                >
-                                    <i class="fas fa-sign-in-alt mr-2"></i>Sign
-                                    In
-                                </a>
+                            <div class="grid md:grid-cols-2 gap-6">
+                                <div class="text-center">
+                                    <a
+                                        href="/users"
+                                        class="inline-block bg-green-600 hover:bg-green-700 text-white font-semibold py-3 px-6 rounded-lg transition duration-300 w-full"
+                                    >
+                                        <i class="fas fa-users mr-2"></i>Browse
+                                        Users
+                                    </a>
+                                    <p class="text-gray-600 text-sm mt-2">
+                                        Discover public databases and community
+                                        members
+                                    </p>
+                                </div>
+                                <div class="text-center">
+                                    {{if .allow_registration}}
+                                    <a
+                                        href="/register"
+                                        class="inline-block bg-blue-600 hover:bg-blue-700 text-white font-semibold py-3 px-6 rounded-lg transition duration-300 w-full mb-2"
+                                    >
+                                        <i class="fas fa-user-plus mr-2"></i
+                                        >Create Account
+                                    </a>
+                                    {{end}}
+                                    <a
+                                        href="/login"
+                                        class="inline-block {{if .allow_registration}}bg-gray-600 hover:bg-gray-700{{else}}bg-blue-600 hover:bg-blue-700{{end}} text-white font-semibold py-3 px-6 rounded-lg transition duration-300 w-full"
+                                    >
+                                        <i class="fas fa-sign-in-alt mr-2"></i
+                                        >Sign In
+                                    </a>
+                                    <p class="text-gray-600 text-sm mt-2">
+                                        {{if .allow_registration}} Join the
+                                        community {{else}} Access your databases
+                                        {{end}}
+                                    </p>
+                                </div>
                             </div>
-                            <p class="text-gray-600 text-sm mt-4">
-                                {{if .use_config_auth}} Sign in with your
-                                configured credentials to access databases.
-                                {{else}} Already have an account? Sign in to
-                                access your databases. {{end}}
-                            </p>
                         </div>
                     </div>
                 </div>

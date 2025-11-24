@@ -44,6 +44,16 @@ type CommitInfo struct {
 	Email   string `json:"email"`
 }
 
+// CloneInfo represents information needed to clone a database
+type CloneInfo struct {
+	URL      string `json:"url"`
+	HTTPSUrl string `json:"https_url"`
+	SSHUrl   string `json:"ssh_url"`
+	IsPublic bool   `json:"is_public"`
+	Owner    string `json:"owner"`
+	Database string `json:"database"`
+}
+
 // New creates a new Dolt service
 func New(dataPath string) (*Service, error) {
 	// Ensure data directory exists
@@ -67,21 +77,12 @@ func (s *Service) CreateDatabase(name string) error {
 
 	// Check if database already exists
 	if _, err := os.Stat(dbPath); err == nil {
-		return fmt.Errorf("database '%s' already exists", name)
+		return fmt.Errorf("database %s already exists", name)
 	}
 
-	// Create directory
-	if err := os.MkdirAll(dbPath, 0755); err != nil {
-		return fmt.Errorf("failed to create database directory: %w", err)
-	}
-
-	// Initialize dolt database
-	cmd := exec.Command("dolt", "init")
-	cmd.Dir = dbPath
-	if output, err := cmd.CombinedOutput(); err != nil {
-		// Clean up on failure
-		os.RemoveAll(dbPath)
-		return fmt.Errorf("failed to initialize dolt database: %s", output)
+	// Initialize the database (this will create the directory and init Dolt)
+	if err := s.InitializeDatabase(name); err != nil {
+		return err
 	}
 
 	return nil
@@ -566,6 +567,89 @@ func (s *Service) resetWorkingArea(dbPath string) error {
 	}
 
 	return nil
+}
+
+// InitializeDatabase ensures a database directory exists and is a proper Dolt repository
+func (s *Service) InitializeDatabase(dbPath string) error {
+	fullPath := filepath.Join(s.dataPath, dbPath)
+
+	// Create directory if it doesn't exist
+	if err := os.MkdirAll(fullPath, 0755); err != nil {
+		return fmt.Errorf("failed to create database directory: %w", err)
+	}
+
+	// Check if already initialized
+	if _, err := os.Stat(filepath.Join(fullPath, ".dolt")); err == nil {
+		return nil // Already initialized
+	}
+
+	// Initialize dolt database
+	cmd := exec.Command("dolt", "init")
+	cmd.Dir = fullPath
+	if output, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("failed to initialize dolt database: %s", output)
+	}
+
+	return nil
+}
+
+// ServeDatabaseHTTP starts an HTTP server for a specific database to enable cloning
+func (s *Service) ServeDatabaseHTTP(dbPath string, port int) error {
+	fullPath := filepath.Join(s.dataPath, dbPath)
+
+	// Ensure it's a proper Dolt repository
+	if err := s.InitializeDatabase(dbPath); err != nil {
+		return err
+	}
+
+	// Start dolt sql-server for HTTP access
+	cmd := exec.Command("dolt", "sql-server", "--host", "0.0.0.0", "--port", fmt.Sprintf("%d", port))
+	cmd.Dir = fullPath
+
+	return cmd.Start()
+}
+
+// ValidateCloneAccess checks if a user can clone a database
+func (s *Service) ValidateCloneAccess(dbPath string, username string, isPublic bool) bool {
+	parts := strings.Split(dbPath, "/")
+	if len(parts) != 2 {
+		return false
+	}
+
+	owner := parts[0]
+
+	// Owner can always clone their own databases
+	if username == owner {
+		return true
+	}
+
+	// Anyone can clone public databases
+	return isPublic
+}
+
+// GetCloneInfo generates clone URLs and information for a database
+func (s *Service) GetCloneInfo(dbPath string, serverHost string, isPublic bool) *CloneInfo {
+	parts := strings.Split(dbPath, "/")
+	if len(parts) != 2 {
+		return nil
+	}
+
+	owner := parts[0]
+	database := parts[1]
+
+	// Generate clone URLs
+	httpsUrl := fmt.Sprintf("https://%s/users/%s/%s.git", serverHost, owner, database)
+	httpUrl := fmt.Sprintf("http://%s/users/%s/%s.git", serverHost, owner, database)
+	sshUrl := fmt.Sprintf("dolt@%s:%s/%s", serverHost, owner, database)
+
+	return &CloneInfo{
+		URL:      httpUrl,
+		HTTPSUrl: httpsUrl,
+		SSHUrl:   sshUrl,
+		IsPublic: isPublic,
+		Owner:    owner,
+		Database: database,
+	}
 }
 
 // logSecurityIncident logs security violations for monitoring

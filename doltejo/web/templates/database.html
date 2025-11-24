@@ -168,7 +168,7 @@
                         <p class="text-sm text-gray-500">Run custom queries</p>
                     </div>
                 </a>
-                <button class="flex items-center p-3 border border-gray-200 rounded-lg hover:shadow-md transition-shadow">
+                <button onclick="showCloneModal()" class="flex items-center p-3 border border-gray-200 rounded-lg hover:shadow-md transition-shadow">
                     <i class="fas fa-download text-green-600 mr-3"></i>
                     <div class="text-left">
                         <p class="font-medium">Clone Database</p>
@@ -186,10 +186,104 @@
         </div>
     </div>
 
+    <!-- Clone Modal -->
+    <div id="cloneModal" class="fixed inset-0 z-50 hidden">
+        <div class="fixed inset-0 bg-black bg-opacity-50" onclick="hideCloneModal()"></div>
+        <div class="fixed inset-0 flex items-center justify-center p-4">
+            <div class="bg-white rounded-lg p-6 max-w-2xl w-full max-h-96 overflow-y-auto">
+                <div class="flex items-center justify-between mb-4">
+                    <h3 class="text-lg font-medium text-gray-900">
+                        <i class="fas fa-download mr-2"></i>Clone {{.database.name}}
+                    </h3>
+                    <button onclick="hideCloneModal()" class="text-gray-400 hover:text-gray-600">
+                        <i class="fas fa-times"></i>
+                    </button>
+                </div>
+
+                <div class="space-y-4">
+                    <!-- HTTP Clone -->
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">HTTP Clone</label>
+                        <div class="flex">
+                            <input type="text" id="httpCloneUrl" readonly
+                                value="{{if .clone_info}}{{.clone_info.URL}}{{end}}"
+                                class="flex-1 px-3 py-2 border border-gray-300 rounded-l-md bg-gray-50 text-sm font-mono">
+                            <button onclick="copyToClipboard('httpCloneUrl')"
+                                class="px-3 py-2 bg-blue-600 text-white rounded-r-md hover:bg-blue-700 text-sm">
+                                <i class="fas fa-copy"></i>
+                            </button>
+                        </div>
+                        <div class="mt-2 bg-gray-100 p-3 rounded-md">
+                            <code class="text-sm">dolt clone {{if .clone_info}}{{.clone_info.URL}}{{end}}</code>
+                        </div>
+                    </div>
+
+                    <!-- HTTPS Clone -->
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">HTTPS Clone</label>
+                        <div class="flex">
+                            <input type="text" id="httpsCloneUrl" readonly
+                                value="{{if .clone_info}}{{.clone_info.HTTPSUrl}}{{end}}"
+                                class="flex-1 px-3 py-2 border border-gray-300 rounded-l-md bg-gray-50 text-sm font-mono">
+                            <button onclick="copyToClipboard('httpsCloneUrl')"
+                                class="px-3 py-2 bg-blue-600 text-white rounded-r-md hover:bg-blue-700 text-sm">
+                                <i class="fas fa-copy"></i>
+                            </button>
+                        </div>
+                        <div class="mt-2 bg-gray-100 p-3 rounded-md">
+                            <code class="text-sm">dolt clone {{if .clone_info}}{{.clone_info.HTTPSUrl}}{{end}}</code>
+                        </div>
+                    </div>
+
+                    <!-- Instructions -->
+                    <div class="bg-blue-50 p-4 rounded-md">
+                        <h4 class="text-sm font-medium text-blue-900 mb-2">
+                            <i class="fas fa-info-circle mr-1"></i>Clone Instructions
+                        </h4>
+                        <ol class="text-sm text-blue-800 space-y-1">
+                            <li>1. Install <a href="https://github.com/dolthub/dolt" target="_blank" class="underline">Dolt</a> if you haven't already</li>
+                            <li>2. Run the clone command in your terminal</li>
+                            <li>3. Navigate to the cloned directory: <code>cd {{.database.name}}</code></li>
+                            <li>4. Start exploring: <code>dolt sql</code> or <code>dolt log</code></li>
+                        </ol>
+                    </div>
+
+                    {{if .clone_info}}{{if not .clone_info.IsPublic}}
+                    <div class="bg-yellow-50 p-4 rounded-md">
+                        <h4 class="text-sm font-medium text-yellow-900 mb-1">
+                            <i class="fas fa-lock mr-1"></i>Private Database
+                        </h4>
+                        <p class="text-sm text-yellow-800">
+                            You'll need to authenticate when cloning this private database.
+                        </p>
+                    </div>
+                    {{end}}{{end}}
+                </div>
+
+                <div class="mt-6 flex justify-end">
+                    <button onclick="hideCloneModal()" class="px-4 py-2 text-gray-700 bg-gray-200 rounded-md hover:bg-gray-300">
+                        Close
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <script src="https://unpkg.com/alpinejs@3.x.x/dist/cdn.min.js" defer></script>
     <script>
+        // Clone modal functionality
+        function showCloneModal() {
+            document.getElementById('cloneModal').classList.remove('hidden');
+        }
+
+        function hideCloneModal() {
+            document.getElementById('cloneModal').classList.add('hidden');
+        }
+
         // Clone functionality
-        function copyToClipboard(text) {
+        function copyToClipboard(elementId) {
+            const element = document.getElementById(elementId);
+            const text = element.value;
             navigator.clipboard.writeText(text).then(function() {
                 showNotification('Copied to clipboard!', 'success');
             });

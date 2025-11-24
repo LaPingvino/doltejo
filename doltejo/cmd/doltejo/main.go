@@ -83,7 +83,7 @@ func main() {
 	}
 
 	dbAuthService := auth.New(cfg.Server.JWTSecret, db.GetDB())
-	webService := web.New(db, doltService, dbAuthService)
+	webService := web.New(db, doltService, dbAuthService, cfg)
 
 	// Set up Gin router
 	if getEnv("GIN_MODE", "debug") == "release" {

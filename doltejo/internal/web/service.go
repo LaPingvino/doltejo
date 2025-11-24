@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"doltejo.org/doltejo/internal/auth"
+	"doltejo.org/doltejo/internal/config"
 	"doltejo.org/doltejo/internal/database"
 	"doltejo.org/doltejo/internal/dolt"
 	"github.com/gin-gonic/gin"
@@ -15,17 +16,19 @@ import (
 
 // Service handles web requests and responses
 type Service struct {
-	db   *database.Service
-	dolt *dolt.Service
-	auth *auth.Service
+	db     *database.Service
+	dolt   *dolt.Service
+	auth   *auth.Service
+	config *config.Config
 }
 
 // New creates a new web service
-func New(db *database.Service, doltService *dolt.Service, authService *auth.Service) *Service {
+func New(db *database.Service, doltService *dolt.Service, authService *auth.Service, cfg *config.Config) *Service {
 	return &Service{
-		db:   db,
-		dolt: doltService,
-		auth: authService,
+		db:     db,
+		dolt:   doltService,
+		auth:   authService,
+		config: cfg,
 	}
 }
 
@@ -43,6 +46,7 @@ func (s *Service) SetupRoutes(router *gin.Engine) {
 	public := router.Group("/")
 	{
 		public.GET("/", s.handleHome)
+		public.GET("/users", s.handleUsersDirectory)
 		public.GET("/users/:username", s.handleUserPage)
 		public.GET("/users/:username/:database", s.handleDatabasePage)
 		public.GET("/users/:username/:database/tables/:table", s.handleTablePage)
@@ -53,8 +57,11 @@ func (s *Service) SetupRoutes(router *gin.Engine) {
 		public.POST("/login", s.handleLogin)
 		public.GET("/logout", s.handleLogout)
 
-		public.GET("/register", s.handleRegisterPage)
-		public.POST("/register", s.handleRegister)
+		// Only add register routes if registration is enabled
+		if s.config.Auth.AllowRegistration {
+			public.GET("/register", s.handleRegisterPage)
+			public.POST("/register", s.handleRegister)
+		}
 
 	}
 
@@ -124,13 +131,15 @@ func (s *Service) handleHome(c *gin.Context) {
 	}
 
 	c.HTML(http.StatusOK, "home.html", gin.H{
-		"title": "Doltejo - Database Collaboration Platform",
+		"title":              "Doltejo - Database Collaboration Platform",
+		"allow_registration": s.config.Auth.AllowRegistration,
 	})
 }
 
 func (s *Service) handleLoginPage(c *gin.Context) {
 	c.HTML(http.StatusOK, "login.html", gin.H{
-		"title": "Login - Doltejo",
+		"title":              "Login - Doltejo",
+		"allow_registration": s.config.Auth.AllowRegistration,
 	})
 }
 
@@ -159,6 +168,34 @@ func (s *Service) handleDashboard(c *gin.Context) {
 		"username":      currentUsername,
 		"authenticated": isAuthenticated,
 		"databases":     userDatabases,
+	})
+}
+
+func (s *Service) handleUsersDirectory(c *gin.Context) {
+	// Get all users from the database
+	users, err := s.getAllUsers()
+	if err != nil {
+		c.HTML(http.StatusInternalServerError, "base.html", gin.H{
+			"title": "Error",
+			"error": "Failed to load users",
+		})
+		return
+	}
+
+	// Calculate total databases
+	totalDatabases := 0
+	for _, user := range users {
+		if dbCount, ok := user["db_count"].(int); ok {
+			totalDatabases += dbCount
+		}
+	}
+
+	c.HTML(http.StatusOK, "users.html", gin.H{
+		"title":           "Users - Doltejo",
+		"users":           users,
+		"total_databases": totalDatabases,
+		"authenticated":   s.isAuthenticated(c),
+		"username":        s.getUsername(c),
 	})
 }
 
@@ -228,6 +265,11 @@ func (s *Service) handleDatabasePage(c *gin.Context) {
 		commits = []dolt.CommitInfo{} // Empty if error
 	}
 
+	// Generate clone information
+	serverHost := c.Request.Host
+	isPublic := true // TODO: Add proper public/private database detection
+	cloneInfo := s.dolt.GetCloneInfo(userDbPath, serverHost, isPublic)
+
 	c.HTML(http.StatusOK, "database.html", gin.H{
 		"title": dbName + " - " + profileUsername + " - Doltejo",
 		"database": gin.H{
@@ -240,6 +282,7 @@ func (s *Service) handleDatabasePage(c *gin.Context) {
 		"authenticated": isAuthenticated,
 		"username":      currentUsername,
 		"is_own_db":     isOwnDatabase,
+		"clone_info":    cloneInfo,
 	})
 }
 
@@ -744,6 +787,45 @@ func (s *Service) getUserDatabasesFromFilesystem(username string, showPrivate bo
 	}
 
 	return databases, nil
+}
+
+// getAllUsers gets all users from the database
+func (s *Service) getAllUsers() ([]map[string]interface{}, error) {
+	rows, err := s.db.GetDB().Query("SELECT username, email, is_admin FROM users WHERE 1=1 ORDER BY username")
+	if err != nil {
+		return nil, fmt.Errorf("failed to query users: %w", err)
+	}
+	defer rows.Close()
+
+	var users []map[string]interface{}
+	for rows.Next() {
+		var username, email string
+		var isAdmin bool
+
+		if err := rows.Scan(&username, &email, &isAdmin); err != nil {
+			return nil, fmt.Errorf("failed to scan user: %w", err)
+		}
+
+		// Get database count for this user
+		dbCount := 0
+		userDbDir := "./data/databases/" + username
+		if entries, err := os.ReadDir(userDbDir); err == nil {
+			for _, entry := range entries {
+				if entry.IsDir() {
+					dbCount++
+				}
+			}
+		}
+
+		users = append(users, map[string]interface{}{
+			"username": username,
+			"email":    email,
+			"is_admin": isAdmin,
+			"db_count": dbCount,
+		})
+	}
+
+	return users, nil
 }
 
 // executeSQL wraps the Dolt service ExecuteSQL method
