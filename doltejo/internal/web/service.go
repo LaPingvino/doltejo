@@ -54,6 +54,7 @@ func (s *Service) SetupRoutes(router *gin.Engine) {
 		public.GET("/users/:username/:database", s.handleDatabasePage)
 		public.GET("/users/:username/:database/tables", s.handleDatabaseTablesPage)
 		public.GET("/users/:username/:database/tables/:table", s.handleTablePage)
+		public.POST("/users/:username/:database/tables/:table", s.handleTablePage)
 		public.GET("/users/:username/:database/commits", s.handleCommitsPage)
 		public.GET("/users/:username/:database/branches", s.handleDatabaseBranchesPage)
 		public.GET("/users/:username/:database/status", s.handleDatabaseStatusPage)
@@ -74,38 +75,48 @@ func (s *Service) SetupRoutes(router *gin.Engine) {
 		// public.Any("/clone/*path", s.handleCloneProxy)
 	}
 
-	// API routes (require authentication)
-	api := router.Group("/api", s.requireAuth())
+	// Public API routes (no authentication required for read-only operations)
+	publicAPI := router.Group("/api")
 	{
-		// Database management
-		api.GET("/databases", s.handleListDatabases)
-		api.POST("/databases", s.handleCreateDatabase)
-		api.GET("/users/:username/:database", s.handleGetDatabase)
-		api.DELETE("/users/:username/:database", s.handleDeleteDatabase)
+		// Database management - read only
+		publicAPI.GET("/databases", s.handleListDatabases)
+		publicAPI.GET("/users/:username/:database", s.handleGetDatabase)
 
-		// Table operations
-		api.GET("/users/:username/:database/tables", s.handleListTables)
-		api.GET("/users/:username/:database/tables/:table", s.handleGetTable)
+		// Table operations - read only
+		publicAPI.GET("/users/:username/:database/tables", s.handleAPIListTables)
+		publicAPI.GET("/users/:username/:database/tables/:table", s.handleGetTable)
 
-		// Commit operations
-		api.POST("/users/:username/:database/commit", s.handleCommit)
-		api.GET("/users/:username/:database/commits", s.handleListCommits)
-		api.GET("/users/:username/:database/commits/:hash", s.handleGetCommit)
-		api.GET("/users/:username/:database/commits/:hash/diff", s.handleGetCommitDiff)
+		// Commit operations - read only
+		publicAPI.GET("/users/:username/:database/commits", s.handleAPIListCommits)
+		publicAPI.GET("/users/:username/:database/commits/:hash", s.handleGetCommit)
+		publicAPI.GET("/users/:username/:database/commits/:hash/diff", s.handleGetCommitDiff)
 
-		// Branch operations
-		api.GET("/users/:username/:database/branches", s.handleListBranches)
-		api.POST("/users/:username/:database/branches", s.handleCreateBranch)
-		api.POST("/users/:username/:database/branches/:branch/checkout", s.handleSwitchBranch)
+		// Branch operations - read only
+		publicAPI.GET("/users/:username/:database/branches", s.handleListBranches)
 
-		// Status operations
-		api.GET("/users/:username/:database/status", s.handleGetStatus)
+		// Status operations - read only
+		publicAPI.GET("/users/:username/:database/status", s.handleGetStatus)
+	}
 
-		// SQL operations
-		api.POST("/users/:username/:database/sql", s.handleExecuteSQL)
+	// Protected API routes (require authentication)
+	protectedAPI := router.Group("/api", s.requireAuth())
+	{
+		// Database management - write operations
+		protectedAPI.POST("/databases", s.handleCreateDatabase)
+		protectedAPI.DELETE("/users/:username/:database", s.handleDeleteDatabase)
+
+		// Commit operations - write operations
+		protectedAPI.POST("/users/:username/:database/commit", s.handleCommit)
+
+		// Branch operations - write operations
+		protectedAPI.POST("/users/:username/:database/branches", s.handleCreateBranch)
+		protectedAPI.POST("/users/:username/:database/branches/:branch/checkout", s.handleSwitchBranch)
+
+		// SQL operations - potentially write operations
+		protectedAPI.POST("/users/:username/:database/sql", s.handleExecuteSQL)
 
 		// User management
-		api.GET("/users/me", s.handleGetCurrentUser)
+		protectedAPI.GET("/users/me", s.handleGetCurrentUser)
 	}
 
 	// Protected web routes (require authentication)
@@ -308,31 +319,26 @@ func (s *Service) handleTablePage(c *gin.Context) {
 		return
 	}
 
-	// Construct user-prefixed database path
-	userDbPath := profileUsername + "/" + dbName
+	// Handle POST request (SQL query execution)
+	if c.Request.Method == "POST" {
+		s.handleTableQuery(c)
+		return
+	}
 
-	// Check for commit parameter for historical data viewing
+	// GET request - show default table view
+	userDbPath := profileUsername + "/" + dbName
 	commitHash := c.Query("commit")
-	var data []map[string]interface{}
+
+	var result *dolt.TableResult
 	var err error
 	var title string
 
 	if commitHash != "" {
-		// Get table data at specific commit
-		data, err = s.dolt.GetTableDataAtCommit(userDbPath, tableName, commitHash, 100)
+		result, err = s.dolt.GetTableDataAtCommit(userDbPath, tableName, commitHash, 100)
 		title = tableName + " @ " + commitHash[:8] + " - " + dbName + " - " + profileUsername + " - Doltejo"
 	} else {
-		// Get current table data
-		data, err = s.dolt.GetTableData(userDbPath, tableName, 100)
+		result, err = s.dolt.GetTableData(userDbPath, tableName, 100)
 		title = tableName + " - " + dbName + " - " + profileUsername + " - Doltejo"
-	}
-
-	if err != nil {
-		c.HTML(http.StatusInternalServerError, "base.html", gin.H{
-			"title": "Error",
-			"error": "Failed to load table data",
-		})
-		return
 	}
 
 	templateData := gin.H{
@@ -340,8 +346,22 @@ func (s *Service) handleTablePage(c *gin.Context) {
 		"database":       dbName,
 		"database_owner": profileUsername,
 		"table":          tableName,
-		"data":           data,
-		"owner":          profileUsername,
+		"headers":        []string{},
+		"rows":           [][]interface{}{},
+		"data":           []map[string]interface{}{},
+		"authenticated":  isAuthenticated,
+		"username":       currentUsername,
+		"sql_query":      "", // No custom query for default view
+		"query_error":    nil,
+		"limit":          100,
+	}
+
+	if err != nil {
+		templateData["query_error"] = err.Error()
+	} else if result != nil {
+		templateData["headers"] = result.Headers
+		templateData["rows"] = result.Rows
+		templateData["data"] = result.Data
 	}
 
 	// Add commit info if viewing historical data
@@ -351,6 +371,86 @@ func (s *Service) handleTablePage(c *gin.Context) {
 		templateData["is_historical"] = true
 	}
 
+	c.HTML(http.StatusOK, "table.html", templateData)
+}
+
+func (s *Service) handleTableQuery(c *gin.Context) {
+	profileUsername := c.Param("username")
+	dbName := c.Param("database")
+	tableName := c.Param("table")
+	currentUsername := s.getUsername(c)
+	isAuthenticated := s.isAuthenticated(c)
+
+	query := c.PostForm("query")
+	commitHash := c.Query("commit")
+
+	// Parse limit parameter
+	limit := 100
+	if l, err := strconv.Atoi(c.PostForm("limit")); err == nil && l > 0 && l <= 1000 {
+		limit = l
+	}
+
+	userDbPath := profileUsername + "/" + dbName
+
+	templateData := gin.H{
+		"title":          tableName + " - " + dbName + " - " + profileUsername + " - Doltejo",
+		"database":       dbName,
+		"database_owner": profileUsername,
+		"table":          tableName,
+		"authenticated":  isAuthenticated,
+		"username":       currentUsername,
+		"sql_query":      query,
+		"limit":          limit,
+		"query_error":    nil,
+	}
+
+	// Add commit info if viewing historical data
+	if commitHash != "" {
+		templateData["commit"] = commitHash
+		templateData["commit_short"] = commitHash[:8]
+		templateData["is_historical"] = true
+	}
+
+	if query == "" {
+		templateData["query_error"] = "Query cannot be empty"
+		templateData["data"] = []map[string]interface{}{}
+		c.HTML(http.StatusBadRequest, "table.html", templateData)
+		return
+	}
+
+	// Execute the SQL query
+	var data []map[string]interface{}
+	var err error
+
+	var result *dolt.TableResult
+	if commitHash != "" {
+		// For historical queries, we need to use the ExecuteSQL method with AS OF syntax
+		historicalQuery := query
+		if !strings.Contains(strings.ToUpper(query), "AS OF") {
+			// Add AS OF clause if not present
+			historicalQuery = strings.Replace(query, tableName, fmt.Sprintf("`%s` AS OF '%s'", tableName, commitHash), 1)
+		}
+		result, err = s.executeSQL(userDbPath, historicalQuery, isAuthenticated)
+	} else {
+		result, err = s.executeSQL(userDbPath, query, isAuthenticated)
+	}
+
+	if result != nil {
+		data = result.Data
+		templateData["headers"] = result.Headers
+		templateData["rows"] = result.Rows
+	}
+
+	if err != nil {
+		templateData["query_error"] = err.Error()
+		templateData["data"] = []map[string]interface{}{}
+		templateData["headers"] = []string{}
+		templateData["rows"] = [][]interface{}{}
+		c.HTML(http.StatusBadRequest, "table.html", templateData)
+		return
+	}
+
+	templateData["data"] = data
 	c.HTML(http.StatusOK, "table.html", templateData)
 }
 
@@ -616,6 +716,29 @@ func (s *Service) handleDeleteDatabase(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"message": "Database deleted successfully"})
 }
 
+func (s *Service) handleAPIListTables(c *gin.Context) {
+	profileUsername := c.Param("username")
+	dbName := c.Param("database")
+	currentUsername := s.getUsername(c)
+	isAuthenticated := s.isAuthenticated(c)
+
+	// Check if user can access this database
+	if !s.canAccessDatabase(profileUsername, dbName, currentUsername, isAuthenticated) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Access denied"})
+		return
+	}
+
+	userDbPath := profileUsername + "/" + dbName
+	tables, err := s.dolt.GetTables(userDbPath)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to list tables"})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"tables": tables})
+}
+
+// Legacy handler for backward compatibility
 func (s *Service) handleListTables(c *gin.Context) {
 	dbName := c.Param("name")
 
@@ -637,16 +760,16 @@ func (s *Service) handleGetTable(c *gin.Context) {
 		limit = l
 	}
 
-	data, err := s.dolt.GetTableData(dbName, tableName, limit)
+	result, err := s.dolt.GetTableData(dbName, tableName, limit)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to get table data"})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
 
 	c.JSON(http.StatusOK, gin.H{
-		"table": tableName,
-		"data":  data,
-		"limit": limit,
+		"headers": result.Headers,
+		"rows":    result.Rows,
+		"data":    result.Data,
 	})
 }
 
@@ -687,6 +810,34 @@ func (s *Service) handleCommit(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"message": "Changes committed successfully"})
 }
 
+func (s *Service) handleAPIListCommits(c *gin.Context) {
+	profileUsername := c.Param("username")
+	dbName := c.Param("database")
+	currentUsername := s.getUsername(c)
+	isAuthenticated := s.isAuthenticated(c)
+
+	// Check if user can access this database
+	if !s.canAccessDatabase(profileUsername, dbName, currentUsername, isAuthenticated) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Access denied"})
+		return
+	}
+
+	limit := 50
+	if l, err := strconv.Atoi(c.Query("limit")); err == nil && l > 0 && l <= 200 {
+		limit = l
+	}
+
+	userDbPath := profileUsername + "/" + dbName
+	commits, err := s.dolt.GetCommitHistory(userDbPath, limit)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to get commit history"})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"commits": commits})
+}
+
+// Legacy handler for backward compatibility
 func (s *Service) handleListCommits(c *gin.Context) {
 	dbName := c.Param("name")
 
@@ -723,13 +874,49 @@ func (s *Service) handleGetCurrentUser(c *gin.Context) {
 func (s *Service) handleSQLPage(c *gin.Context) {
 	profileUsername := c.Param("username")
 	dbName := c.Param("database")
+	currentUsername := s.getUsername(c)
+	isAuthenticated := s.isAuthenticated(c)
+
+	// Check if user can access this database
+	if !s.canAccessDatabase(profileUsername, dbName, currentUsername, isAuthenticated) {
+		c.HTML(http.StatusNotFound, "base.html", gin.H{
+			"title": "Database Not Found",
+			"error": "Database not found or access denied",
+		})
+		return
+	}
+
+	// Get pre-filled query from URL parameter
+	sqlQuery := c.Query("sql")
+
+	// Get table information for the table explorer
+	userDbPath := profileUsername + "/" + dbName
+	tables, err := s.dolt.GetTables(userDbPath)
+	if err != nil {
+		tables = []dolt.TableInfo{} // Empty tables if error
+	}
+
+	// Parse pagination parameters
+	page := 1
+	if p, err := strconv.Atoi(c.Query("page")); err == nil && p > 0 {
+		page = p
+	}
+
+	limit := 50
+	if l, err := strconv.Atoi(c.Query("limit")); err == nil && l > 0 && l <= 1000 {
+		limit = l
+	}
 
 	c.HTML(http.StatusOK, "sql.html", gin.H{
 		"title":          "SQL Query - " + dbName + " - " + profileUsername + " - Doltejo",
 		"database":       dbName,
 		"database_owner": profileUsername,
-		"authenticated":  s.isAuthenticated(c),
-		"username":       s.getUsername(c),
+		"authenticated":  isAuthenticated,
+		"username":       currentUsername,
+		"query":          sqlQuery,
+		"tables":         tables,
+		"page":           page,
+		"limit":          limit,
 	})
 }
 
@@ -737,41 +924,122 @@ func (s *Service) handleSQLQuery(c *gin.Context) {
 	profileUsername := c.Param("username")
 	dbName := c.Param("database")
 	query := c.PostForm("query")
+	currentUsername := s.getUsername(c)
+	isAuthenticated := s.isAuthenticated(c)
 
-	if query == "" {
-		c.HTML(http.StatusBadRequest, "sql.html", gin.H{
-			"title":          "SQL Query - " + dbName + " - " + profileUsername + " - Doltejo",
-			"database":       dbName,
-			"database_owner": profileUsername,
-			"error":          "Query cannot be empty",
+	// Check if user can access this database
+	if !s.canAccessDatabase(profileUsername, dbName, currentUsername, isAuthenticated) {
+		c.HTML(http.StatusNotFound, "base.html", gin.H{
+			"title": "Database Not Found",
+			"error": "Database not found or access denied",
 		})
 		return
 	}
 
-	// Check if user is authenticated using middleware context
-	// Execute SQL with authentication check
+	// Parse pagination and format parameters
+	page := 1
+	if p, err := strconv.Atoi(c.PostForm("page")); err == nil && p > 0 {
+		page = p
+	}
+
+	limit := 50
+	if l, err := strconv.Atoi(c.PostForm("limit")); err == nil && l > 0 && l <= 1000 {
+		limit = l
+	}
+
+	format := c.PostForm("format")
+	if format == "" {
+		format = "table"
+	}
+
+	// Get table information for the table explorer
 	userDbPath := profileUsername + "/" + dbName
-	result, err := s.executeSQL(userDbPath, query, s.isAuthenticated(c))
+	tables, err := s.dolt.GetTables(userDbPath)
 	if err != nil {
-		c.HTML(http.StatusBadRequest, "sql.html", gin.H{
-			"title":          "SQL Query - " + dbName + " - " + profileUsername + " - Doltejo",
-			"database":       dbName,
-			"database_owner": profileUsername,
-			"error":          err.Error(),
-			"query":          query,
-		})
-		return
+		tables = []dolt.TableInfo{} // Empty tables if error
 	}
 
-	c.HTML(http.StatusOK, "sql.html", gin.H{
+	// Base template data
+	templateData := gin.H{
 		"title":          "SQL Query - " + dbName + " - " + profileUsername + " - Doltejo",
 		"database":       dbName,
 		"database_owner": profileUsername,
-		"result":         result,
+		"authenticated":  isAuthenticated,
+		"username":       currentUsername,
 		"query":          query,
-		"authenticated":  s.isAuthenticated(c),
-		"username":       s.getUsername(c),
-	})
+		"tables":         tables,
+		"page":           page,
+		"limit":          limit,
+		"format":         format,
+	}
+
+	if query == "" {
+		templateData["error"] = "Query cannot be empty"
+		c.HTML(http.StatusBadRequest, "sql.html", templateData)
+		return
+	}
+
+	// Add pagination to SELECT queries automatically if LIMIT is not present
+	modifiedQuery := query
+	if strings.Contains(strings.ToUpper(query), "SELECT") && !strings.Contains(strings.ToUpper(query), "LIMIT") && !strings.Contains(strings.ToUpper(query), "COUNT(") {
+		// Calculate offset for pagination
+		offset := (page - 1) * limit
+		modifiedQuery = fmt.Sprintf("%s LIMIT %d OFFSET %d", strings.TrimSuffix(query, ";"), limit, offset)
+	}
+
+	// Execute SQL with authentication check
+	sqlResult, err := s.executeSQL(userDbPath, modifiedQuery, isAuthenticated)
+	if err != nil {
+		templateData["error"] = err.Error()
+		c.HTML(http.StatusBadRequest, "sql.html", templateData)
+		return
+	}
+
+	// Handle different output formats
+	switch format {
+	case "json":
+		c.Header("Content-Disposition", "attachment; filename=query_results.json")
+		c.JSON(http.StatusOK, gin.H{"results": sqlResult.Data, "query": query})
+		return
+	case "csv":
+		c.Header("Content-Type", "text/csv")
+		c.Header("Content-Disposition", "attachment; filename=query_results.csv")
+
+		if len(sqlResult.Data) > 0 {
+			// Write CSV headers - use ordered headers from sqlResult
+			csvContent := strings.Join(sqlResult.Headers, ",") + "\n"
+
+			// Write CSV rows using the ordered rows data
+			for _, row := range sqlResult.Rows {
+				var values []string
+				for _, value := range row {
+					val := ""
+					if value != nil {
+						val = fmt.Sprintf("%v", value)
+						// Escape commas and quotes in CSV
+						if strings.Contains(val, ",") || strings.Contains(val, "\"") {
+							val = "\"" + strings.ReplaceAll(val, "\"", "\"\"") + "\""
+						}
+					}
+					values = append(values, val)
+				}
+				csvContent += strings.Join(values, ",") + "\n"
+			}
+
+			c.String(http.StatusOK, csvContent)
+		} else {
+			c.String(http.StatusOK, "No data\n")
+		}
+		return
+	default:
+		// Table format (default)
+		if sqlResult != nil {
+			templateData["headers"] = sqlResult.Headers
+			templateData["rows"] = sqlResult.Rows
+			templateData["data"] = sqlResult.Data
+		}
+		c.HTML(http.StatusOK, "sql.html", templateData)
+	}
 }
 
 func (s *Service) handleExecuteSQL(c *gin.Context) {
@@ -798,8 +1066,10 @@ func (s *Service) handleExecuteSQL(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, gin.H{
-		"result": result,
-		"query":  req.Query,
+		"headers": result.Headers,
+		"rows":    result.Rows,
+		"data":    result.Data,
+		"query":   req.Query,
 	})
 }
 
@@ -1336,7 +1606,7 @@ func (s *Service) handleDatabaseStatusPage(c *gin.Context) {
 }
 
 // executeSQL wraps the Dolt service ExecuteSQL method
-func (s *Service) executeSQL(dbName, query string, isAuthenticated bool) ([]map[string]interface{}, error) {
+func (s *Service) executeSQL(dbName, query string, isAuthenticated bool) (*dolt.TableResult, error) {
 	return s.dolt.ExecuteSQL(dbName, query, isAuthenticated)
 }
 

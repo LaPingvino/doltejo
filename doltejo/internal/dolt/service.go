@@ -113,6 +113,13 @@ type CloneInfo struct {
 	Database string `json:"database"`
 }
 
+// TableResult holds table data with preserved column order
+type TableResult struct {
+	Headers []string                 `json:"headers"`
+	Rows    [][]interface{}          `json:"rows"`
+	Data    []map[string]interface{} `json:"data"` // For backward compatibility
+}
+
 // New creates a new Dolt service
 func New(dataPath string, cfg *config.Config) (*Service, error) {
 	// Ensure data directory exists
@@ -404,7 +411,7 @@ func (s *Service) GetTablesAtCommit(dbName string, commitHash string) ([]TableIn
 }
 
 // GetTableDataAtCommit returns data from a table at a specific commit
-func (s *Service) GetTableDataAtCommit(dbName, tableName string, commitHash string, limit int) ([]map[string]interface{}, error) {
+func (s *Service) GetTableDataAtCommit(dbName, tableName string, commitHash string, limit int) (*TableResult, error) {
 	dbPath := filepath.Join(s.dataPath, dbName)
 
 	if !s.isDoltDatabase(dbPath) {
@@ -425,7 +432,11 @@ func (s *Service) GetTableDataAtCommit(dbName, tableName string, commitHash stri
 	}
 
 	if strings.TrimSpace(string(output)) == "" {
-		return []map[string]interface{}{}, nil
+		return &TableResult{
+			Headers: []string{},
+			Rows:    [][]interface{}{},
+			Data:    []map[string]interface{}{},
+		}, nil
 	}
 
 	// Parse CSV output properly
@@ -436,37 +447,58 @@ func (s *Service) GetTableDataAtCommit(dbName, tableName string, commitHash stri
 	}
 
 	if len(records) == 0 {
-		return []map[string]interface{}{}, nil
+		return &TableResult{
+			Headers: []string{},
+			Rows:    [][]interface{}{},
+			Data:    []map[string]interface{}{},
+		}, nil
 	}
 
 	// Parse header
 	headers := records[0]
 
-	// Parse data rows
+	// Parse data rows preserving order
+	var rows [][]interface{}
 	var data []map[string]interface{}
+
 	for i := 1; i < len(records); i++ {
 		record := records[i]
 		if len(record) == 0 {
 			continue
 		}
 
-		row := make(map[string]interface{})
-		for j, header := range headers {
+		// Create ordered row
+		row := make([]interface{}, len(headers))
+		for j := range headers {
 			if j < len(record) {
-				row[header] = record[j]
+				row[j] = record[j]
 			} else {
-				row[header] = ""
+				row[j] = ""
 			}
 		}
+		rows = append(rows, row)
 
-		data = append(data, row)
+		// Create map for backward compatibility
+		rowMap := make(map[string]interface{})
+		for j, header := range headers {
+			if j < len(record) {
+				rowMap[header] = record[j]
+			} else {
+				rowMap[header] = ""
+			}
+		}
+		data = append(data, rowMap)
 	}
 
-	return data, nil
+	return &TableResult{
+		Headers: headers,
+		Rows:    rows,
+		Data:    data,
+	}, nil
 }
 
 // GetTableData returns data from a table
-func (s *Service) GetTableData(dbName, tableName string, limit int) ([]map[string]interface{}, error) {
+func (s *Service) GetTableData(dbName, tableName string, limit int) (*TableResult, error) {
 	dbPath := filepath.Join(s.dataPath, dbName)
 
 	if !s.isDoltDatabase(dbPath) {
@@ -485,38 +517,59 @@ func (s *Service) GetTableData(dbName, tableName string, limit int) ([]map[strin
 		return nil, fmt.Errorf("failed to query table: %s", output)
 	}
 
-	// Parse CSV output
-	lines := strings.Split(strings.TrimSpace(string(output)), "\n")
-	if len(lines) < 2 {
-		return []map[string]interface{}{}, nil // No data
+	// Parse CSV output properly
+	reader := csv.NewReader(strings.NewReader(string(output)))
+	records, err := reader.ReadAll()
+	if err != nil {
+		return nil, fmt.Errorf("failed to parse CSV output: %v", err)
 	}
 
-	// Parse header
-	headers := strings.Split(lines[0], ",")
+	if len(records) < 2 {
+		return &TableResult{
+			Headers: []string{},
+			Rows:    [][]interface{}{},
+			Data:    []map[string]interface{}{},
+		}, nil
+	}
 
-	// Parse data rows
+	// First record is the header
+	headers := records[0]
+
+	// Parse data rows preserving order
+	var rows [][]interface{}
 	var data []map[string]interface{}
-	for i := 1; i < len(lines); i++ {
-		line := strings.TrimSpace(lines[i])
-		if line == "" {
-			continue
-		}
 
-		values := strings.Split(line, ",")
-		row := make(map[string]interface{})
+	for i := 1; i < len(records); i++ {
+		record := records[i]
 
-		for j, header := range headers {
-			if j < len(values) {
-				row[header] = values[j]
+		// Create ordered row
+		row := make([]interface{}, len(headers))
+		for j := range headers {
+			if j < len(record) {
+				row[j] = record[j]
 			} else {
-				row[header] = ""
+				row[j] = ""
 			}
 		}
+		rows = append(rows, row)
 
-		data = append(data, row)
+		// Create map for backward compatibility
+		rowMap := make(map[string]interface{})
+		for j, header := range headers {
+			if j < len(record) {
+				rowMap[header] = record[j]
+			} else {
+				rowMap[header] = ""
+			}
+		}
+		data = append(data, rowMap)
 	}
 
-	return data, nil
+	return &TableResult{
+		Headers: headers,
+		Rows:    rows,
+		Data:    data,
+	}, nil
 }
 
 // CommitChanges commits changes to the database
@@ -854,7 +907,7 @@ func (s *Service) GetDataPath() string {
 }
 
 // ExecuteSQL executes a SQL query on a database
-func (s *Service) ExecuteSQL(dbName, query string, isAuthenticated bool) ([]map[string]interface{}, error) {
+func (s *Service) ExecuteSQL(dbName, query string, isAuthenticated bool) (*TableResult, error) {
 	dbPath := filepath.Join(s.dataPath, dbName)
 
 	if !s.isDoltDatabase(dbPath) {
@@ -927,43 +980,68 @@ func (s *Service) ExecuteSQL(dbName, query string, isAuthenticated bool) ([]map[
 		}
 	}
 
-	// Parse CSV output
-	lines := strings.Split(strings.TrimSpace(string(output)), "\n")
-	if len(lines) < 1 {
-		return []map[string]interface{}{}, nil
+	// Parse CSV output properly
+	reader := csv.NewReader(strings.NewReader(string(output)))
+	records, err := reader.ReadAll()
+	if err != nil {
+		return nil, fmt.Errorf("failed to parse CSV output: %v", err)
+	}
+
+	if len(records) < 1 {
+		return &TableResult{
+			Headers: []string{},
+			Rows:    [][]interface{}{},
+			Data:    []map[string]interface{}{},
+		}, nil
 	}
 
 	// If no data (only headers or empty), return empty result
-	if len(lines) < 2 {
-		return []map[string]interface{}{}, nil
+	if len(records) < 2 {
+		return &TableResult{
+			Headers: records[0], // Still include headers even if no data
+			Rows:    [][]interface{}{},
+			Data:    []map[string]interface{}{},
+		}, nil
 	}
 
-	// Parse header
-	headers := strings.Split(lines[0], ",")
+	// First record is the header
+	headers := records[0]
 
-	// Parse data rows
+	// Parse data rows preserving order
+	var rows [][]interface{}
 	var data []map[string]interface{}
-	for i := 1; i < len(lines); i++ {
-		line := strings.TrimSpace(lines[i])
-		if line == "" {
-			continue
-		}
 
-		values := strings.Split(line, ",")
-		row := make(map[string]interface{})
+	for i := 1; i < len(records); i++ {
+		record := records[i]
 
-		for j, header := range headers {
-			if j < len(values) {
-				row[header] = values[j]
+		// Create ordered row
+		row := make([]interface{}, len(headers))
+		for j := range headers {
+			if j < len(record) {
+				row[j] = record[j]
 			} else {
-				row[header] = ""
+				row[j] = ""
 			}
 		}
+		rows = append(rows, row)
 
-		data = append(data, row)
+		// Create map for backward compatibility
+		rowMap := make(map[string]interface{})
+		for j, header := range headers {
+			if j < len(record) {
+				rowMap[header] = record[j]
+			} else {
+				rowMap[header] = ""
+			}
+		}
+		data = append(data, rowMap)
 	}
 
-	return data, nil
+	return &TableResult{
+		Headers: headers,
+		Rows:    rows,
+		Data:    data,
+	}, nil
 }
 
 // isReadOnlyQuery checks if a query is safe for anonymous users
@@ -1620,6 +1698,107 @@ func (s *Service) truncateCommitMessage(message string, maxChars int) string {
 	}
 
 	return firstLine[:maxChars]
+}
+
+// ExecuteQuery executes a SQL query on a database and returns the results
+func (s *Service) ExecuteQuery(dbName, query string) ([]map[string]interface{}, error) {
+	dbPath := filepath.Join(s.dataPath, dbName)
+
+	if !s.isDoltDatabase(dbPath) {
+		return nil, fmt.Errorf("database '%s' not found or invalid", dbName)
+	}
+
+	cmd := exec.Command("dolt", "sql", "-q", query, "-r", "csv")
+	cmd.Dir = dbPath
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		return nil, fmt.Errorf("query failed: %s", string(output))
+	}
+
+	// Parse CSV output
+	reader := csv.NewReader(strings.NewReader(string(output)))
+	records, err := reader.ReadAll()
+	if err != nil {
+		return nil, fmt.Errorf("failed to parse query output: %v", err)
+	}
+
+	if len(records) == 0 {
+		return []map[string]interface{}{}, nil
+	}
+
+	// Convert to map format
+	headers := records[0]
+	var results []map[string]interface{}
+
+	for i := 1; i < len(records); i++ {
+		row := make(map[string]interface{})
+		for j, value := range records[i] {
+			if j < len(headers) {
+				row[headers[j]] = value
+			}
+		}
+		results = append(results, row)
+	}
+
+	return results, nil
+}
+
+// ExecuteQueryAtCommit executes a SQL query on a database at a specific commit
+func (s *Service) ExecuteQueryAtCommit(dbName, query, commitHash string) ([]map[string]interface{}, error) {
+	dbPath := filepath.Join(s.dataPath, dbName)
+
+	if !s.isDoltDatabase(dbPath) {
+		return nil, fmt.Errorf("database '%s' not found or invalid", dbName)
+	}
+
+	// Modify query to use AS OF syntax for historical data
+	// This is a simple approach - for complex queries, might need more sophisticated parsing
+	historicalQuery := strings.Replace(query, "FROM", fmt.Sprintf("FROM"), 1)
+	if strings.Contains(strings.ToUpper(query), "FROM") {
+		// Add AS OF clause to the first table reference
+		historicalQuery = strings.Replace(query, "FROM `", fmt.Sprintf("FROM `"), 1)
+		historicalQuery = strings.Replace(historicalQuery, "`", fmt.Sprintf("` AS OF '%s'", commitHash), 1)
+	}
+
+	cmd := exec.Command("dolt", "sql", "-q", historicalQuery, "-r", "csv")
+	cmd.Dir = dbPath
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		return nil, fmt.Errorf("historical query failed: %s", string(output))
+	}
+
+	// Parse CSV output
+	reader := csv.NewReader(strings.NewReader(string(output)))
+	records, err := reader.ReadAll()
+	if err != nil {
+		return nil, fmt.Errorf("failed to parse query output: %v", err)
+	}
+
+	if len(records) == 0 {
+		return []map[string]interface{}{}, nil
+	}
+
+	// Convert to map format
+	headers := records[0]
+	var results []map[string]interface{}
+
+	for i := 1; i < len(records); i++ {
+		row := make(map[string]interface{})
+		for j, value := range records[i] {
+			if j < len(headers) {
+				row[headers[j]] = value
+			}
+		}
+		results = append(results, row)
+	}
+
+	return results, nil
+}
+
+// GetColumnNames returns column names for a table
+func (s *Service) GetColumnNames(dbName, tableName string) ([]string, error) {
+	dbPath := filepath.Join(s.dataPath, dbName)
+	return s.getColumnNames(dbPath, tableName)
 }
 
 func (s *Service) getRowCount(dbPath, tableName string) (int, error) {

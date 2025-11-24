@@ -161,12 +161,21 @@
 
                         <!-- Action Buttons -->
                         <div class="flex items-center space-x-2">
+                            {{if .tables}}
+                            <a
+                                href="/users/{{.database.owner}}/{{.database.name}}/tables/{{(index .tables 0).Name}}{{if .database.commit}}?commit={{.database.commit}}{{end}}"
+                                class="bg-blue-600 hover:bg-blue-700 text-white px-3 py-1 rounded-md text-sm flex items-center"
+                            >
+                                <i class="fas fa-terminal mr-1"></i>SQL Query
+                            </a>
+                            {{else}}
                             <a
                                 href="/users/{{.database.owner}}/{{.database.name}}/sql{{if .database.commit}}?commit={{.database.commit}}{{end}}"
                                 class="bg-blue-600 hover:bg-blue-700 text-white px-3 py-1 rounded-md text-sm flex items-center"
                             >
-                                <i class="fas fa-terminal mr-1"></i>SQL
+                                <i class="fas fa-terminal mr-1"></i>SQL Query
                             </a>
+                            {{end}}
                             <button
                                 onclick="showCloneModal()"
                                 class="bg-green-600 hover:bg-green-700 text-white px-3 py-1 rounded-md text-sm flex items-center"

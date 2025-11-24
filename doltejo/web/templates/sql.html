@@ -25,8 +25,50 @@
                 background: linear-gradient(135deg, #10b981 0%, #059669 100%);
             }
             .result-table {
-                max-height: 400px;
+                max-height: 70vh;
                 overflow: auto;
+            }
+            .table-fixed-header th {
+                position: sticky;
+                top: 0;
+                background: white;
+                z-index: 10;
+                box-shadow: 0 1px 0 0 rgba(0, 0, 0, 0.1);
+            }
+            .data-table {
+                font-family:
+                    "SF Mono", "Monaco", "Inconsolata", "Fira Code",
+                    "Source Code Pro", monospace;
+            }
+            .data-table tbody tr:nth-child(even) {
+                background-color: #f9fafb;
+            }
+            .sortable-header {
+                cursor: pointer;
+                user-select: none;
+            }
+            .sortable-header:hover {
+                background-color: #f3f4f6;
+            }
+            .sort-icon {
+                transition: transform 0.2s;
+            }
+            .query-tabs {
+                border-bottom: 2px solid #e5e7eb;
+            }
+            .query-tab {
+                padding: 12px 24px;
+                border-bottom: 2px solid transparent;
+                cursor: pointer;
+                transition: all 0.2s;
+            }
+            .query-tab.active {
+                border-bottom-color: #3b82f6;
+                color: #3b82f6;
+                background-color: #eff6ff;
+            }
+            .query-tab:hover:not(.active) {
+                background-color: #f9fafb;
             }
         </style>
     </head>
@@ -42,6 +84,13 @@
                         >
                             <i class="fas fa-database text-xl mr-2"></i>
                             Doltejo
+                        </a>
+                        <span class="text-gray-300">/</span>
+                        <a
+                            href="/users/{{.database_owner}}"
+                            class="text-blue-600 hover:text-blue-700"
+                        >
+                            {{.database_owner}}
                         </a>
                         <span class="text-gray-300">/</span>
                         <a
@@ -136,136 +185,383 @@
 
             <!-- Query Interface -->
             <div class="bg-white rounded-lg shadow-sm mb-6">
-                <div class="px-6 py-4 border-b border-gray-200">
-                    <h2 class="text-lg font-medium text-gray-900">
-                        SQL Query Interface
-                    </h2>
+                <!-- Query Tabs -->
+                <div class="query-tabs px-6">
+                    <div class="flex space-x-0">
+                        <div
+                            class="query-tab active"
+                            onclick="switchTab('custom')"
+                            id="custom-tab"
+                        >
+                            <i class="fas fa-terminal mr-2"></i>Custom Query
+                        </div>
+                        <div
+                            class="query-tab"
+                            onclick="switchTab('builder')"
+                            id="builder-tab"
+                        >
+                            <i class="fas fa-table mr-2"></i>Table Explorer
+                        </div>
+                        <div
+                            class="query-tab"
+                            onclick="switchTab('examples')"
+                            id="examples-tab"
+                        >
+                            <i class="fas fa-lightbulb mr-2"></i>Examples
+                        </div>
+                    </div>
                 </div>
 
-                <form method="POST" class="p-6">
-                    <div class="mb-4">
-                        <label
-                            for="query"
-                            class="block text-sm font-medium text-gray-700 mb-2"
-                        >
-                            SQL Query
-                        </label>
-                        <textarea
-                            id="query"
-                            name="query"
-                            rows="8"
-                            class="query-editor w-full px-3 py-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-                            placeholder="{{if .authenticated}}-- You can run any SQL query
-SELECT * FROM users;
+                <!-- Custom Query Panel -->
+                <div id="custom-panel" class="tab-panel">
+                    <form method="POST" class="p-6">
+                        <div class="mb-4">
+                            <div class="flex items-center justify-between mb-2">
+                                <label
+                                    for="query"
+                                    class="block text-sm font-medium text-gray-700"
+                                >
+                                    SQL Query
+                                </label>
+                                <div
+                                    class="flex items-center space-x-3 text-sm text-gray-500"
+                                >
+                                    <button
+                                        type="button"
+                                        onclick="formatQuery()"
+                                        class="hover:text-blue-600"
+                                    >
+                                        <i class="fas fa-magic mr-1"></i>Format
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onclick="saveQuery()"
+                                        class="hover:text-blue-600"
+                                    >
+                                        <i class="fas fa-save mr-1"></i>Save
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onclick="loadHistory()"
+                                        class="hover:text-blue-600"
+                                    >
+                                        <i class="fas fa-history mr-1"></i
+                                        >History
+                                    </button>
+                                </div>
+                            </div>
+                            <textarea
+                                id="query"
+                                name="query"
+                                rows="8"
+                                class="query-editor w-full px-3 py-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                                placeholder="{{if .authenticated}}-- You can run any SQL query
+SELECT * FROM users ORDER BY id LIMIT 50;
 CREATE TABLE example (id INT, name VARCHAR(100));
 INSERT INTO users VALUES (3, 'Alice', 'alice@example.com');{{else}}-- Read-only mode: SELECT queries only
-SELECT * FROM users;
+SELECT * FROM users ORDER BY created_at DESC LIMIT 50;
 SELECT COUNT(*) FROM users WHERE name LIKE '%John%';
 SHOW TABLES;
 DESCRIBE users;{{end}}"
-                        >
+                            >
 {{.query}}</textarea
-                        >
-                    </div>
+                            >
+                        </div>
 
-                    <div class="flex items-center justify-between">
-                        <div class="flex items-center space-x-4">
-                            <button
-                                type="submit"
-                                class="inline-flex items-center px-4 py-2 border border-transparent text-sm font-medium rounded-md shadow-sm text-white bg-blue-600 hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                            >
-                                <i class="fas fa-play mr-2"></i>Execute Query
-                            </button>
-                            <button
-                                type="button"
-                                onclick="clearQuery()"
-                                class="inline-flex items-center px-4 py-2 border border-gray-300 text-sm font-medium rounded-md text-gray-700 bg-white hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                            >
-                                <i class="fas fa-eraser mr-2"></i>Clear
-                            </button>
+                        <!-- Query Options -->
+                        <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
+                            <div>
+                                <label
+                                    class="block text-sm font-medium text-gray-700 mb-1"
+                                    >Rows per Page</label
+                                >
+                                <select
+                                    name="limit"
+                                    class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm"
+                                >
+                                    <option
+                                        value="25"
+                                        {{if
+                                        eq
+                                        .limit
+                                        25}}selected{{end}}
+                                    >
+                                        25
+                                    </option>
+                                    <option
+                                        value="50"
+                                        {{if
+                                        eq
+                                        .limit
+                                        50}}selected{{end}}
+                                    >
+                                        50
+                                    </option>
+                                    <option
+                                        value="100"
+                                        {{if
+                                        eq
+                                        .limit
+                                        100}}selected{{end}}
+                                    >
+                                        100
+                                    </option>
+                                    <option
+                                        value="250"
+                                        {{if
+                                        eq
+                                        .limit
+                                        250}}selected{{end}}
+                                    >
+                                        250
+                                    </option>
+                                    <option
+                                        value="500"
+                                        {{if
+                                        eq
+                                        .limit
+                                        500}}selected{{end}}
+                                    >
+                                        500
+                                    </option>
+                                </select>
+                            </div>
+                            <div>
+                                <label
+                                    class="block text-sm font-medium text-gray-700 mb-1"
+                                    >Page</label
+                                >
+                                <input
+                                    type="number"
+                                    name="page"
+                                    value="{{if .page}}{{.page}}{{else}}1{{end}}"
+                                    min="1"
+                                    class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm"
+                                />
+                            </div>
+                            <div>
+                                <label
+                                    class="block text-sm font-medium text-gray-700 mb-1"
+                                    >Format</label
+                                >
+                                <select
+                                    name="format"
+                                    class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm"
+                                >
+                                    <option value="table">Table</option>
+                                    <option value="json">JSON</option>
+                                    <option value="csv">CSV</option>
+                                </select>
+                            </div>
                         </div>
-                        <div class="text-sm text-gray-500">
-                            {{if .authenticated}} Timeout: 30 seconds {{else}}
-                            Timeout: 10 seconds • Read-only mode {{end}}
-                        </div>
-                    </div>
-                </form>
-            </div>
 
-            <!-- Query Examples -->
-            {{if not .authenticated}}
-            <div class="bg-white rounded-lg shadow-sm mb-6">
-                <div class="px-6 py-4 border-b border-gray-200">
-                    <h3 class="text-lg font-medium text-gray-900">
-                        Example Queries (Read-Only)
-                    </h3>
+                        <div class="flex items-center justify-between">
+                            <div class="flex items-center space-x-4">
+                                <button
+                                    type="submit"
+                                    class="inline-flex items-center px-4 py-2 border border-transparent text-sm font-medium rounded-md shadow-sm text-white bg-blue-600 hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                >
+                                    <i class="fas fa-play mr-2"></i>Execute
+                                    Query
+                                </button>
+                                <button
+                                    type="button"
+                                    onclick="clearQuery()"
+                                    class="inline-flex items-center px-4 py-2 border border-gray-300 text-sm font-medium rounded-md text-gray-700 bg-white hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                >
+                                    <i class="fas fa-eraser mr-2"></i>Clear
+                                </button>
+                                <button
+                                    type="button"
+                                    onclick="explainQuery()"
+                                    class="inline-flex items-center px-4 py-2 border border-gray-300 text-sm font-medium rounded-md text-gray-700 bg-white hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                >
+                                    <i class="fas fa-info-circle mr-2"></i
+                                    >Explain
+                                </button>
+                            </div>
+                            <div class="text-sm text-gray-500">
+                                {{if .authenticated}} Timeout: 30 seconds
+                                {{else}} Timeout: 10 seconds • Read-only mode
+                                {{end}}
+                            </div>
+                        </div>
+                    </form>
                 </div>
-                <div class="p-6">
-                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+
+                <!-- Table Explorer Panel -->
+                <div id="builder-panel" class="tab-panel hidden p-6">
+                    <div
+                        class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"
+                    >
+                        <!-- Quick Table Queries -->
+                        {{if .tables}} {{range .tables}}
                         <div class="border border-gray-200 rounded-lg p-4">
-                            <h4 class="font-medium text-gray-900 mb-2">
-                                List all data
+                            <h4
+                                class="font-medium text-gray-900 mb-2 flex items-center"
+                            >
+                                <i class="fas fa-table mr-2 text-blue-600"></i>
+                                {{.Name}}
                             </h4>
-                            <code
-                                class="text-sm text-gray-600 bg-gray-50 p-2 rounded block"
-                                >SELECT * FROM users;</code
-                            >
-                            <button
-                                onclick="setQuery('SELECT * FROM users;')"
-                                class="text-blue-600 hover:text-blue-700 text-sm mt-2"
-                            >
-                                Use this query
-                            </button>
+                            <div class="text-xs text-gray-500 mb-3">
+                                {{if .RowCount}}{{.RowCount}} rows{{end}}
+                            </div>
+                            <div class="flex flex-wrap gap-1">
+                                <button
+                                    onclick="setQuery('SELECT * FROM {{.Name}} LIMIT 50;')"
+                                    class="text-xs bg-blue-100 hover:bg-blue-200 text-blue-800 px-2 py-1 rounded"
+                                >
+                                    Browse
+                                </button>
+                                <button
+                                    onclick="setQuery('SELECT COUNT(*) FROM {{.Name}};')"
+                                    class="text-xs bg-green-100 hover:bg-green-200 text-green-800 px-2 py-1 rounded"
+                                >
+                                    Count
+                                </button>
+                                <button
+                                    onclick="setQuery('DESCRIBE {{.Name}};')"
+                                    class="text-xs bg-purple-100 hover:bg-purple-200 text-purple-800 px-2 py-1 rounded"
+                                >
+                                    Schema
+                                </button>
+                            </div>
                         </div>
-                        <div class="border border-gray-200 rounded-lg p-4">
-                            <h4 class="font-medium text-gray-900 mb-2">
-                                Count rows
+                        {{end}} {{end}}
+                    </div>
+                </div>
+
+                <!-- Examples Panel -->
+                <div id="examples-panel" class="tab-panel hidden p-6">
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                        <div>
+                            <h4 class="font-medium text-gray-900 mb-4">
+                                Basic Queries
                             </h4>
-                            <code
-                                class="text-sm text-gray-600 bg-gray-50 p-2 rounded block"
-                                >SELECT COUNT(*) FROM users;</code
-                            >
-                            <button
-                                onclick="setQuery('SELECT COUNT(*) FROM users;')"
-                                class="text-blue-600 hover:text-blue-700 text-sm mt-2"
-                            >
-                                Use this query
-                            </button>
+                            <div class="space-y-3">
+                                <div
+                                    class="border border-gray-200 rounded-lg p-3"
+                                >
+                                    <div class="font-medium text-sm mb-1">
+                                        Browse table data
+                                    </div>
+                                    <code
+                                        class="text-xs text-gray-600 bg-gray-50 p-2 rounded block mb-2"
+                                        >SELECT * FROM users ORDER BY id LIMIT
+                                        50;</code
+                                    >
+                                    <button
+                                        onclick="setQuery('SELECT * FROM users ORDER BY id LIMIT 50;')"
+                                        class="text-blue-600 hover:text-blue-700 text-xs"
+                                    >
+                                        Use this query
+                                    </button>
+                                </div>
+                                <div
+                                    class="border border-gray-200 rounded-lg p-3"
+                                >
+                                    <div class="font-medium text-sm mb-1">
+                                        Count all rows
+                                    </div>
+                                    <code
+                                        class="text-xs text-gray-600 bg-gray-50 p-2 rounded block mb-2"
+                                        >SELECT COUNT(*) FROM users;</code
+                                    >
+                                    <button
+                                        onclick="setQuery('SELECT COUNT(*) FROM users;')"
+                                        class="text-blue-600 hover:text-blue-700 text-xs"
+                                    >
+                                        Use this query
+                                    </button>
+                                </div>
+                                <div
+                                    class="border border-gray-200 rounded-lg p-3"
+                                >
+                                    <div class="font-medium text-sm mb-1">
+                                        Filter and sort
+                                    </div>
+                                    <code
+                                        class="text-xs text-gray-600 bg-gray-50 p-2 rounded block mb-2"
+                                        >SELECT * FROM users WHERE email LIKE
+                                        '%@example.com' ORDER BY created_at DESC
+                                        LIMIT 25;</code
+                                    >
+                                    <button
+                                        onclick="setQuery('SELECT * FROM users WHERE email LIKE \\'%@example.com\\' ORDER BY created_at DESC LIMIT 25;')"
+                                        class="text-blue-600 hover:text-blue-700 text-xs"
+                                    >
+                                        Use this query
+                                    </button>
+                                </div>
+                            </div>
                         </div>
-                        <div class="border border-gray-200 rounded-lg p-4">
-                            <h4 class="font-medium text-gray-900 mb-2">
-                                Show tables
+                        <div>
+                            <h4 class="font-medium text-gray-900 mb-4">
+                                Advanced Queries
                             </h4>
-                            <code
-                                class="text-sm text-gray-600 bg-gray-50 p-2 rounded block"
-                                >SHOW TABLES;</code
-                            >
-                            <button
-                                onclick="setQuery('SHOW TABLES;')"
-                                class="text-blue-600 hover:text-blue-700 text-sm mt-2"
-                            >
-                                Use this query
-                            </button>
-                        </div>
-                        <div class="border border-gray-200 rounded-lg p-4">
-                            <h4 class="font-medium text-gray-900 mb-2">
-                                Table structure
-                            </h4>
-                            <code
-                                class="text-sm text-gray-600 bg-gray-50 p-2 rounded block"
-                                >DESCRIBE users;</code
-                            >
-                            <button
-                                onclick="setQuery('DESCRIBE users;')"
-                                class="text-blue-600 hover:text-blue-700 text-sm mt-2"
-                            >
-                                Use this query
-                            </button>
+                            <div class="space-y-3">
+                                <div
+                                    class="border border-gray-200 rounded-lg p-3"
+                                >
+                                    <div class="font-medium text-sm mb-1">
+                                        Group and aggregate
+                                    </div>
+                                    <code
+                                        class="text-xs text-gray-600 bg-gray-50 p-2 rounded block mb-2"
+                                        >SELECT status, COUNT(*) as count FROM
+                                        orders GROUP BY status ORDER BY count
+                                        DESC;</code
+                                    >
+                                    <button
+                                        onclick="setQuery('SELECT status, COUNT(*) as count FROM orders GROUP BY status ORDER BY count DESC;')"
+                                        class="text-blue-600 hover:text-blue-700 text-xs"
+                                    >
+                                        Use this query
+                                    </button>
+                                </div>
+                                <div
+                                    class="border border-gray-200 rounded-lg p-3"
+                                >
+                                    <div class="font-medium text-sm mb-1">
+                                        Join tables
+                                    </div>
+                                    <code
+                                        class="text-xs text-gray-600 bg-gray-50 p-2 rounded block mb-2"
+                                        >SELECT u.name, COUNT(o.id) as orders
+                                        FROM users u LEFT JOIN orders o ON u.id
+                                        = o.user_id GROUP BY u.id, u.name;</code
+                                    >
+                                    <button
+                                        onclick="setQuery('SELECT u.name, COUNT(o.id) as orders FROM users u LEFT JOIN orders o ON u.id = o.user_id GROUP BY u.id, u.name;')"
+                                        class="text-blue-600 hover:text-blue-700 text-xs"
+                                    >
+                                        Use this query
+                                    </button>
+                                </div>
+                                <div
+                                    class="border border-gray-200 rounded-lg p-3"
+                                >
+                                    <div class="font-medium text-sm mb-1">
+                                        Date ranges
+                                    </div>
+                                    <code
+                                        class="text-xs text-gray-600 bg-gray-50 p-2 rounded block mb-2"
+                                        >SELECT * FROM events WHERE created_at
+                                        >= DATE_SUB(NOW(), INTERVAL 7 DAY) ORDER
+                                        BY created_at DESC;</code
+                                    >
+                                    <button
+                                        onclick="setQuery('SELECT * FROM events WHERE created_at >= DATE_SUB(NOW(), INTERVAL 7 DAY) ORDER BY created_at DESC;')"
+                                        class="text-blue-600 hover:text-blue-700 text-xs"
+                                    >
+                                        Use this query
+                                    </button>
+                                </div>
+                            </div>
                         </div>
                     </div>
                 </div>
             </div>
-            {{end}}
 
             <!-- Error Display -->
             {{if .error}}
@@ -274,9 +570,11 @@ DESCRIBE users;{{end}}"
                     <i
                         class="fas fa-exclamation-circle text-red-500 text-xl mr-3 mt-1"
                     ></i>
-                    <div>
+                    <div class="flex-1">
                         <h3 class="text-red-800 font-semibold">Query Error</h3>
-                        <p class="text-red-700 mt-1 font-mono text-sm">
+                        <p
+                            class="text-red-700 mt-1 font-mono text-sm whitespace-pre-wrap"
+                        >
                             {{.error}}
                         </p>
                     </div>
@@ -286,43 +584,89 @@ DESCRIBE users;{{end}}"
 
             <!-- Results Display -->
             {{if .result}}
-            <div class="bg-white rounded-lg shadow-sm">
+            <div class="bg-white rounded-lg shadow-sm overflow-hidden">
                 <div class="px-6 py-4 border-b border-gray-200">
                     <div class="flex items-center justify-between">
-                        <h3 class="text-lg font-medium text-gray-900">
+                        <h3
+                            class="text-lg font-medium text-gray-900 flex items-center"
+                        >
+                            <i class="fas fa-table mr-2"></i>
                             Query Results
                         </h3>
-                        <div class="text-sm text-gray-500">
-                            {{len .result}} rows returned
+                        <div class="flex items-center space-x-4">
+                            <div class="text-sm text-gray-500">
+                                {{if .result}}{{len .result}}{{else}}0{{end}}
+                                rows {{if and .page .limit}} • Page {{.page}}
+                                (showing rows {{add (mul (sub .page 1) .limit)
+                                1}}-{{add (mul (sub .page 1) .limit) (len
+                                .result)}}) {{end}}
+                            </div>
+                            <div class="flex items-center space-x-2">
+                                <button
+                                    onclick="exportResults('csv')"
+                                    class="text-green-600 hover:text-green-700 text-sm"
+                                >
+                                    <i class="fas fa-download mr-1"></i>CSV
+                                </button>
+                                <button
+                                    onclick="exportResults('json')"
+                                    class="text-blue-600 hover:text-blue-700 text-sm"
+                                >
+                                    <i class="fas fa-code mr-1"></i>JSON
+                                </button>
+                            </div>
                         </div>
                     </div>
                 </div>
 
                 {{if .result}}
                 <div class="result-table">
-                    <table class="min-w-full divide-y divide-gray-200">
-                        <thead class="bg-gray-50 sticky top-0">
-                            <tr>
+                    <table class="min-w-full data-table">
+                        <thead>
+                            <tr class="table-fixed-header">
                                 {{range $key, $value := index .result 0}}
                                 <th
-                                    class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider"
+                                    class="px-4 py-3 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider border-r border-gray-200 last:border-r-0 bg-white sortable-header"
+                                    onclick="sortColumn('{{$key}}')"
                                 >
-                                    {{$key}}
+                                    <div
+                                        class="flex items-center justify-between"
+                                    >
+                                        <span class="flex items-center">
+                                            <i
+                                                class="fas fa-columns mr-2 text-gray-400"
+                                            ></i>
+                                            {{$key}}
+                                        </span>
+                                        <i
+                                            class="fas fa-sort sort-icon text-gray-400"
+                                        ></i>
+                                    </div>
                                 </th>
                                 {{end}}
                             </tr>
                         </thead>
-                        <tbody class="bg-white divide-y divide-gray-200">
+                        <tbody class="divide-y divide-gray-200">
                             {{range .result}}
                             <tr class="hover:bg-gray-50">
                                 {{range $key, $value := .}}
                                 <td
-                                    class="px-6 py-4 whitespace-nowrap text-sm text-gray-900 font-mono"
+                                    class="px-4 py-3 text-sm border-r border-gray-100 last:border-r-0 max-w-xs"
                                 >
-                                    {{if $value}}{{$value}}{{else}}<span
-                                        class="text-gray-400"
-                                        >NULL</span
-                                    >{{end}}
+                                    <div
+                                        class="truncate"
+                                        title="{{if $value}}{{$value}}{{else}}NULL{{end}}"
+                                    >
+                                        {{if $value}}
+                                        <span class="text-gray-900"
+                                            >{{$value}}</span
+                                        >
+                                        {{else}}
+                                        <span class="text-gray-400 italic"
+                                            >NULL</span
+                                        >
+                                        {{end}}
+                                    </div>
                                 </td>
                                 {{end}}
                             </tr>
@@ -330,7 +674,39 @@ DESCRIBE users;{{end}}"
                         </tbody>
                     </table>
                 </div>
-                {{else}}
+
+                <!-- Pagination Controls -->
+                {{if and .page .limit (gt (len .result) 0)}}
+                <div class="px-6 py-3 bg-gray-50 border-t border-gray-200">
+                    <div class="flex items-center justify-between">
+                        <div class="text-sm text-gray-600">
+                            Page {{.page}} {{if eq (len .result) .limit}}
+                            <span class="text-orange-600">
+                                <i class="fas fa-arrow-right mr-1"></i>More
+                                results available
+                            </span>
+                            {{end}}
+                        </div>
+                        <div class="flex items-center space-x-2">
+                            {{if gt .page 1}}
+                            <button
+                                onclick="changePage({{sub .page 1}})"
+                                class="inline-flex items-center px-3 py-1 border border-gray-300 text-sm font-medium rounded-md text-gray-700 bg-white hover:bg-gray-50"
+                            >
+                                <i class="fas fa-chevron-left mr-1"></i>Previous
+                            </button>
+                            {{end}} {{if eq (len .result) .limit}}
+                            <button
+                                onclick="changePage({{add .page 1}})"
+                                class="inline-flex items-center px-3 py-1 border border-gray-300 text-sm font-medium rounded-md text-gray-700 bg-white hover:bg-gray-50"
+                            >
+                                Next<i class="fas fa-chevron-right ml-1"></i>
+                            </button>
+                            {{end}}
+                        </div>
+                    </div>
+                </div>
+                {{end}} {{else}}
                 <div class="p-6 text-center text-gray-500">
                     <i class="fas fa-info-circle text-2xl mb-2"></i>
                     <p>Query executed successfully but returned no data.</p>
@@ -349,50 +725,371 @@ DESCRIBE users;{{end}}"
                     Back to {{.database}}
                 </a>
 
-                {{if not .authenticated}}
-                <a
-                    href="/login"
-                    class="inline-flex items-center px-4 py-2 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-blue-600 hover:bg-blue-700"
-                >
-                    <i class="fas fa-unlock mr-2"></i>
-                    Login for Full Access
-                </a>
-                {{end}}
+                <div class="flex items-center space-x-3">
+                    <a
+                        href="/users/{{.database_owner}}/{{.database}}/tables"
+                        class="inline-flex items-center px-4 py-2 border border-gray-300 rounded-md shadow-sm text-sm font-medium text-gray-700 bg-white hover:bg-gray-50"
+                    >
+                        <i class="fas fa-table mr-2"></i>Browse Tables
+                    </a>
+                    {{if not .authenticated}}
+                    <a
+                        href="/login"
+                        class="inline-flex items-center px-4 py-2 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-blue-600 hover:bg-blue-700"
+                    >
+                        <i class="fas fa-unlock mr-2"></i>
+                        Login for Full Access
+                    </a>
+                    {{end}}
+                </div>
             </div>
         </div>
 
         <script>
+            // Tab switching
+            function switchTab(tabName) {
+                // Hide all panels
+                document.querySelectorAll(".tab-panel").forEach((panel) => {
+                    panel.classList.add("hidden");
+                });
+
+                // Remove active class from all tabs
+                document.querySelectorAll(".query-tab").forEach((tab) => {
+                    tab.classList.remove("active");
+                });
+
+                // Show selected panel and activate tab
+                document
+                    .getElementById(tabName + "-panel")
+                    .classList.remove("hidden");
+                document
+                    .getElementById(tabName + "-tab")
+                    .classList.add("active");
+            }
+
+            // Query management functions
             function clearQuery() {
                 document.getElementById("query").value = "";
             }
 
             function setQuery(query) {
                 document.getElementById("query").value = query;
+                switchTab("custom");
+            }
+
+            function formatQuery() {
+                const textarea = document.getElementById("query");
+                let query = textarea.value.trim();
+
+                // Simple formatting - add proper spacing and line breaks
+                query = query.replace(/\s+/g, " "); // normalize whitespace
+                query = query.replace(/\bSELECT\b/gi, "SELECT\n  ");
+                query = query.replace(/\bFROM\b/gi, "\nFROM");
+                query = query.replace(/\bWHERE\b/gi, "\nWHERE");
+                query = query.replace(/\bORDER BY\b/gi, "\nORDER BY");
+                query = query.replace(/\bGROUP BY\b/gi, "\nGROUP BY");
+                query = query.replace(/\bHAVING\b/gi, "\nHAVING");
+                query = query.replace(/\bLIMIT\b/gi, "\nLIMIT");
+
+                textarea.value = query;
+            }
+
+            function explainQuery() {
+                const query = document.getElementById("query").value.trim();
+                if (!query) {
+                    showNotification("Please enter a query first", "error");
+                    return;
+                }
+
+                const explainQuery = "EXPLAIN " + query;
+                document.getElementById("query").value = explainQuery;
+                showNotification("Added EXPLAIN to your query", "info");
+            }
+
+            function saveQuery() {
+                const query = document.getElementById("query").value.trim();
+                if (!query) {
+                    showNotification("No query to save", "error");
+                    return;
+                }
+
+                // Save to localStorage
+                const savedQueries = JSON.parse(
+                    localStorage.getItem("savedQueries") || "[]",
+                );
+                const queryName = prompt("Enter a name for this query:");
+                if (queryName) {
+                    savedQueries.push({
+                        name: queryName,
+                        query: query,
+                        saved: new Date().toISOString(),
+                    });
+                    localStorage.setItem(
+                        "savedQueries",
+                        JSON.stringify(savedQueries),
+                    );
+                    showNotification(
+                        `Query saved as "${queryName}"`,
+                        "success",
+                    );
+                }
+            }
+
+            function loadHistory() {
+                const savedQueries = JSON.parse(
+                    localStorage.getItem("savedQueries") || "[]",
+                );
+                if (savedQueries.length === 0) {
+                    showNotification("No saved queries found", "info");
+                    return;
+                }
+
+                // Show modal with saved queries
+                const modal = document.createElement("div");
+                modal.className =
+                    "fixed inset-0 bg-black bg-opacity-50 z-50 flex items-center justify-center p-4";
+                modal.innerHTML = `
+                    <div class="bg-white rounded-lg max-w-2xl w-full max-h-96 overflow-hidden">
+                        <div class="px-6 py-4 border-b border-gray-200">
+                            <h3 class="text-lg font-medium text-gray-900">Saved Queries</h3>
+                        </div>
+                        <div class="p-6 overflow-y-auto max-h-80">
+                            ${savedQueries
+                                .map(
+                                    (q) => `
+                                <div class="border border-gray-200 rounded-lg p-3 mb-3">
+                                    <div class="flex justify-between items-start mb-2">
+                                        <h4 class="font-medium text-sm">${q.name}</h4>
+                                        <span class="text-xs text-gray-500">${new Date(q.saved).toLocaleDateString()}</span>
+                                    </div>
+                                    <code class="text-xs text-gray-600 bg-gray-50 p-2 rounded block mb-2">${q.query}</code>
+                                    <button onclick="loadQuery('${q.query.replace(/'/g, "\\'")}'); closeModal()"
+                                            class="text-blue-600 hover:text-blue-700 text-xs">Load Query</button>
+                                </div>
+                            `,
+                                )
+                                .join("")}
+                        </div>
+                        <div class="px-6 py-3 bg-gray-50 text-right">
+                            <button onclick="closeModal()" class="px-4 py-2 text-sm text-gray-700 hover:text-gray-900">Close</button>
+                        </div>
+                    </div>
+                `;
+
+                document.body.appendChild(modal);
+                modal.onclick = (e) => {
+                    if (e.target === modal) closeModal();
+                };
+            }
+
+            function loadQuery(query) {
+                document.getElementById("query").value = query;
+            }
+
+            function closeModal() {
+                const modal = document.querySelector(".fixed.inset-0.bg-black");
+                if (modal) modal.remove();
+            }
+
+            // Sorting functionality
+            let sortColumn = "";
+            let sortDirection = "asc";
+
+            function sortColumn(column) {
+                if (sortColumn === column) {
+                    sortDirection = sortDirection === "asc" ? "desc" : "asc";
+                } else {
+                    sortColumn = column;
+                    sortDirection = "asc";
+                }
+
+                // Update sort icons
+                document.querySelectorAll(".sort-icon").forEach((icon) => {
+                    icon.className = "fas fa-sort sort-icon text-gray-400";
+                });
+
+                const currentIcon = document.querySelector(
+                    `th[onclick="sortColumn('${column}')"] .sort-icon`,
+                );
+                if (currentIcon) {
+                    currentIcon.className = `fas fa-sort-${sortDirection === "asc" ? "up" : "down"} sort-icon text-blue-600`;
+                }
+
+                // Add ORDER BY to current query
+                const textarea = document.getElementById("query");
+                let query = textarea.value.trim();
+
+                // Remove existing ORDER BY clause
+                query = query.replace(/\s+ORDER BY\s+[^;]*$/i, "");
+
+                // Add new ORDER BY
+                if (!query.endsWith(";")) {
+                    query += ` ORDER BY \`${column}\` ${sortDirection.toUpperCase()}`;
+                } else {
+                    query =
+                        query.slice(0, -1) +
+                        ` ORDER BY \`${column}\` ${sortDirection.toUpperCase()};`;
+                }
+
+                textarea.value = query;
+                showNotification(
+                    `Sorted by ${column} ${sortDirection}ending - execute query to see results`,
+                    "info",
+                );
+            }
+
+            // Pagination functions
+            function changePage(newPage) {
+                const form = document.querySelector("form");
+                const pageInput = form.querySelector('input[name="page"]');
+                pageInput.value = newPage;
+                form.submit();
+            }
+
+            // Export functions
+            function exportResults(format) {
+                const query = document.getElementById("query").value.trim();
+                if (!query) {
+                    showNotification("No query to export", "error");
+                    return;
+                }
+
+                const form = document.createElement("form");
+                form.method = "POST";
+                form.style.display = "none";
+
+                const queryInput = document.createElement("input");
+                queryInput.name = "query";
+                queryInput.value = query;
+                form.appendChild(queryInput);
+
+                const formatInput = document.createElement("input");
+                formatInput.name = "format";
+                formatInput.value = format;
+                form.appendChild(formatInput);
+
+                document.body.appendChild(form);
+                form.submit();
+                document.body.removeChild(form);
+
+                showNotification(
+                    `Exporting results as ${format.toUpperCase()}...`,
+                    "info",
+                );
+            }
+
+            // Helper functions
+            function add(a, b) {
+                return a + b;
+            }
+            function sub(a, b) {
+                return a - b;
+            }
+            function mul(a, b) {
+                return a * b;
             }
 
             // Auto-focus on query textarea
             document.addEventListener("DOMContentLoaded", function () {
                 document.getElementById("query").focus();
+
+                // Handle URL parameters for pre-filled queries
+                const urlParams = new URLSearchParams(window.location.search);
+                const sqlParam = urlParams.get("sql");
+                if (sqlParam) {
+                    document.getElementById("query").value = sqlParam;
+                }
+            });
+
+            // Keyboard shortcuts
+            document.addEventListener("keydown", function (e) {
+                if (e.ctrlKey || e.metaKey) {
+                    switch (e.key) {
+                        case "Enter":
+                            e.preventDefault();
+                            document.querySelector("form").submit();
+                            break;
+                        case "k":
+                            e.preventDefault();
+                            clearQuery();
+                            break;
+                        case "s":
+                            e.preventDefault();
+                            saveQuery();
+                            break;
+                        case "h":
+                            e.preventDefault();
+                            loadHistory();
+                            break;
+                    }
+                }
+
+                if (e.key === "Escape") {
+                    closeModal();
+                }
             });
 
             // Simple notification system
             function showNotification(message, type = "info") {
                 const notification = document.createElement("div");
-                notification.className = `fixed top-4 right-4 p-4 rounded-lg shadow-lg z-50 ${
+                notification.className = `fixed top-4 right-4 p-4 rounded-lg shadow-lg z-50 max-w-sm ${
                     type === "error"
                         ? "bg-red-500"
                         : type === "success"
                           ? "bg-green-500"
                           : "bg-blue-500"
                 } text-white`;
-                notification.textContent = message;
+
+                notification.innerHTML = `
+                    <div class="flex items-center">
+                        <i class="fas fa-${type === "success" ? "check" : type === "error" ? "exclamation-triangle" : "info-circle"} mr-2"></i>
+                        <span>${message}</span>
+                        <button onclick="this.parentElement.parentElement.remove()" class="ml-2 text-white hover:text-gray-200">
+                            <i class="fas fa-times"></i>
+                        </button>
+                    </div>
+                `;
 
                 document.body.appendChild(notification);
 
                 setTimeout(() => {
-                    notification.remove();
+                    if (notification.parentNode) {
+                        notification.remove();
+                    }
                 }, 5000);
             }
+
+            // Add tooltips for keyboard shortcuts
+            document.addEventListener("DOMContentLoaded", function () {
+                const tooltip = document.createElement("div");
+                tooltip.className =
+                    "fixed bottom-4 left-4 bg-gray-800 text-white text-xs px-3 py-2 rounded-lg opacity-75 pointer-events-none z-40";
+                tooltip.innerHTML = `
+                    <div class="space-y-1">
+                        <div><kbd class="bg-gray-700 px-1 rounded">Ctrl+Enter</kbd> Execute</div>
+                        <div><kbd class="bg-gray-700 px-1 rounded">Ctrl+K</kbd> Clear</div>
+                        <div><kbd class="bg-gray-700 px-1 rounded">Ctrl+S</kbd> Save</div>
+                        <div><kbd class="bg-gray-700 px-1 rounded">Ctrl+H</kbd> History</div>
+                        <div><kbd class="bg-gray-700 px-1 rounded">Esc</kbd> Close modal</div>
+                    </div>
+                `;
+
+                let tooltipTimeout;
+                document.addEventListener("mouseenter", function () {
+                    clearTimeout(tooltipTimeout);
+                    if (!document.body.contains(tooltip)) {
+                        document.body.appendChild(tooltip);
+                    }
+                });
+
+                document.addEventListener("mouseleave", function () {
+                    tooltipTimeout = setTimeout(() => {
+                        if (tooltip.parentNode) {
+                            tooltip.remove();
+                        }
+                    }, 2000);
+                });
+            });
         </script>
     </body>
 </html>

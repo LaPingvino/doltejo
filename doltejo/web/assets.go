@@ -16,6 +16,11 @@ func GetTemplates() (*template.Template, error) {
 		"truncateCommit": truncateCommitMessage,
 		"truncateText":   truncateText,
 		"firstLine":      firstLine,
+		"add":            add,
+		"sub":            sub,
+		"mul":            mul,
+		"eq":             eq,
+		"gt":             gt,
 	}
 
 	tmpl := template.New("").Funcs(funcMap)
@@ -96,6 +101,27 @@ func firstLine(text string) string {
 	}
 
 	return lines[0]
+}
+
+// Arithmetic helper functions for templates
+func add(a, b int) int {
+	return a + b
+}
+
+func sub(a, b int) int {
+	return a - b
+}
+
+func mul(a, b int) int {
+	return a * b
+}
+
+func eq(a, b interface{}) bool {
+	return a == b
+}
+
+func gt(a, b int) bool {
+	return a > b
 }
 
 // GetStaticFS returns nil since no static files are embedded
