@@ -46,13 +46,23 @@ type DatabaseInfo struct {
 	WorkingTrees int    `json:"working_trees"`
 }
 
+// ColumnDetail represents detailed information about a column
+type ColumnDetail struct {
+	Name      string   `json:"name"`
+	Type      string   `json:"type"`
+	TopValues []string `json:"top_values"`
+}
+
 // TableInfo represents a database table
 type TableInfo struct {
-	Name          string `json:"name"`
-	Schema        string `json:"schema"`
-	ColumnSummary string `json:"column_summary"`
-	RowCount      int    `json:"row_count"`
-	LastModified  string `json:"last_modified"`
+	Name           string         `json:"name"`
+	Schema         string         `json:"schema"`
+	ColumnSummary  string         `json:"column_summary"`
+	FullColumnList string         `json:"full_column_list"`
+	HasMoreColumns bool           `json:"has_more_columns"`
+	ColumnDetails  []ColumnDetail `json:"column_details"`
+	RowCount       int            `json:"row_count"`
+	LastModified   string         `json:"last_modified"`
 }
 
 // CommitInfo represents a database commit
@@ -259,7 +269,13 @@ func (s *Service) GetTables(dbName string) ([]TableInfo, error) {
 		// Get schema info
 		if schema, err := s.getTableSchema(dbPath, tableName); err == nil {
 			tableInfo.Schema = schema
-			tableInfo.ColumnSummary = s.extractColumnSummary(schema, 120)
+			columns := s.extractColumns(schema)
+			tableInfo.ColumnSummary, tableInfo.FullColumnList, tableInfo.HasMoreColumns = s.formatColumnSummaryWithExpansion(columns, 120)
+
+			// Get column details (type and sample data)
+			if columnDetails, err := s.getColumnDetails(dbPath, tableName); err == nil {
+				tableInfo.ColumnDetails = columnDetails
+			}
 		}
 
 		tables = append(tables, tableInfo)
@@ -354,7 +370,7 @@ func (s *Service) GetTablesAtCommit(dbName string, commitHash string) ([]TableIn
 					}
 				}
 				if len(columns) > 0 {
-					tableInfo.ColumnSummary = s.formatColumnSummary(columns, 120)
+					tableInfo.ColumnSummary, tableInfo.FullColumnList, tableInfo.HasMoreColumns = s.formatColumnSummaryWithExpansion(columns, 120)
 				}
 			}
 		}
@@ -1432,30 +1448,177 @@ func (s *Service) extractColumnSummary(schema string, maxChars int) string {
 		return "No columns found"
 	}
 
-	// Format as "n columns: col1, col2, col3..."
-	prefix := fmt.Sprintf("%d columns: ", len(columns))
-	summary := prefix
+	extractedColumns := s.extractColumns(schema)
+	summary, _, _ := s.formatColumnSummaryWithExpansion(extractedColumns, maxChars)
+	return summary
+}
 
-	for i, col := range columns {
-		if i > 0 {
-			summary += ", "
+// extractColumns extracts column names from a CREATE TABLE schema
+func (s *Service) extractColumns(schema string) []string {
+	if schema == "" {
+		return nil
+	}
+
+	// Extract column definitions from CREATE TABLE statement
+	lines := strings.Split(schema, "\n")
+	var columns []string
+
+	inColumnSection := false
+	for _, line := range lines {
+		trimmed := strings.TrimSpace(line)
+
+		if strings.Contains(strings.ToUpper(trimmed), "CREATE TABLE") {
+			inColumnSection = true
+			continue
 		}
 
-		// Check if adding this column would exceed maxChars
-		testSummary := summary + col
-		if i < len(columns)-1 {
-			testSummary += ", ..."
-		}
-
-		if len(testSummary) > maxChars && i > 0 {
-			summary += "..."
+		if inColumnSection && trimmed == ")" {
 			break
 		}
 
-		summary += col
+		if inColumnSection && trimmed != "(" && trimmed != "" && !strings.HasPrefix(trimmed, "--") {
+			// Extract column name (first word before space or comma)
+			parts := strings.Fields(trimmed)
+			if len(parts) > 0 {
+				colName := strings.TrimSuffix(strings.TrimPrefix(parts[0], "`"), "`")
+				colName = strings.TrimSuffix(colName, ",")
+				if colName != "" && !strings.HasPrefix(strings.ToUpper(colName), "PRIMARY") &&
+					!strings.HasPrefix(strings.ToUpper(colName), "UNIQUE") &&
+					!strings.HasPrefix(strings.ToUpper(colName), "INDEX") &&
+					!strings.HasPrefix(strings.ToUpper(colName), "KEY") {
+					columns = append(columns, colName)
+				}
+			}
+		}
 	}
 
-	return summary
+	return columns
+}
+
+// getColumnDetails gets detailed information about table columns including types and sample data
+func (s *Service) getColumnDetails(dbPath, tableName string) ([]ColumnDetail, error) {
+	// Get column info using DESCRIBE
+	cmd := exec.Command("dolt", "sql", "-q", fmt.Sprintf("DESCRIBE `%s`", tableName), "-r", "csv")
+	cmd.Dir = dbPath
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		return nil, fmt.Errorf("failed to describe table: %s", output)
+	}
+
+	reader := csv.NewReader(strings.NewReader(string(output)))
+	records, err := reader.ReadAll()
+	if err != nil {
+		return nil, fmt.Errorf("failed to parse describe output: %v", err)
+	}
+
+	var details []ColumnDetail
+	for i, record := range records {
+		if i == 0 || len(record) < 2 { // Skip header and incomplete records
+			continue
+		}
+
+		colName := record[0]
+		colType := record[1]
+
+		// Get top 5 most frequent values for this column
+		topValues, err := s.getTopValues(dbPath, tableName, colName)
+		if err != nil {
+			topValues = []string{"N/A"}
+		}
+
+		details = append(details, ColumnDetail{
+			Name:      colName,
+			Type:      colType,
+			TopValues: topValues,
+		})
+	}
+
+	return details, nil
+}
+
+// getTopValues gets the top 5 most frequent non-null values for a column
+func (s *Service) getTopValues(dbPath, tableName, columnName string) ([]string, error) {
+	query := fmt.Sprintf("SELECT `%s`, COUNT(*) as freq FROM `%s` WHERE `%s` IS NOT NULL GROUP BY `%s` ORDER BY freq DESC LIMIT 5",
+		columnName, tableName, columnName, columnName)
+
+	cmd := exec.Command("dolt", "sql", "-q", query, "-r", "csv")
+	cmd.Dir = dbPath
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		return []string{}, nil // Return empty on error rather than failing
+	}
+
+	reader := csv.NewReader(strings.NewReader(string(output)))
+	records, err := reader.ReadAll()
+	if err != nil {
+		return []string{}, nil
+	}
+
+	var values []string
+	for i, record := range records {
+		if i == 0 || len(record) < 1 { // Skip header
+			continue
+		}
+		value := record[0]
+		if len(value) > 20 { // Truncate long values
+			value = value[:20] + "..."
+		}
+		values = append(values, value)
+	}
+
+	if len(values) == 0 {
+		return []string{"(empty)"}, nil
+	}
+
+	return values, nil
+}
+
+// formatColumnSummaryWithExpansion formats column list with expansion support
+func (s *Service) formatColumnSummaryWithExpansion(columns []string, maxChars int) (summary, fullList string, hasMore bool) {
+	if len(columns) == 0 {
+		return "No columns found", "", false
+	}
+
+	// Create full list
+	fullList = fmt.Sprintf("%d columns: %s", len(columns), strings.Join(columns, ", "))
+
+	// Create summary with truncation
+	prefix := fmt.Sprintf("%d columns: ", len(columns))
+	result := prefix
+	hasMore = false
+
+	for i, col := range columns {
+		nextPart := col
+		if i > 0 {
+			nextPart = ", " + col
+		}
+
+		testWithCurrent := result + nextPart
+
+		// If this would exceed the limit and we have more columns
+		if len(testWithCurrent) > maxChars-3 && i < len(columns)-1 {
+			hasMore = true
+			break
+		}
+
+		// If adding this column would exceed limit
+		if len(testWithCurrent) > maxChars {
+			if i > 0 {
+				hasMore = true
+			}
+			break
+		}
+
+		// Add this column
+		result += nextPart
+
+		// If this was the last column, we're done
+		if i == len(columns)-1 {
+			break
+		}
+	}
+
+	return result, fullList, hasMore
 }
 
 // truncateCommitMessage truncates commit message to specified length with ellipsis
@@ -1482,38 +1645,6 @@ func (s *Service) truncateCommitMessage(message string, maxChars int) string {
 	}
 
 	return firstLine[:maxChars]
-}
-
-// formatColumnSummary formats a list of column names as "n columns: col1, col2, ..."
-func (s *Service) formatColumnSummary(columns []string, maxChars int) string {
-	if len(columns) == 0 {
-		return "No columns found"
-	}
-
-	// Format as "n columns: col1, col2, col3..."
-	prefix := fmt.Sprintf("%d columns: ", len(columns))
-	summary := prefix
-
-	for i, col := range columns {
-		if i > 0 {
-			summary += ", "
-		}
-
-		// Check if adding this column would exceed maxChars
-		testSummary := summary + col
-		if i < len(columns)-1 {
-			testSummary += ", ..."
-		}
-
-		if len(testSummary) > maxChars && i > 0 {
-			summary += "..."
-			break
-		}
-
-		summary += col
-	}
-
-	return summary
 }
 
 func (s *Service) getRowCount(dbPath, tableName string) (int, error) {
