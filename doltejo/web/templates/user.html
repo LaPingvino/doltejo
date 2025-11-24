@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{.title}}</title>
+    <link href="https://cdn.jsdelivr.net/npm/tailwindcss@2.2.19/dist/tailwind.min.css" rel="stylesheet">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <style>
+        .doltejo-gradient {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        }
+        .doltejo-card {
+            background: rgba(255, 255, 255, 0.95);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+        }
+    </style>
+</head>
+<body class="bg-gray-50 font-sans">
+    <div class="min-h-screen bg-gray-50">
+        <!-- Navigation Header -->
+        <nav class="bg-white shadow-sm border-b">
+            <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+                <div class="flex justify-between h-16">
+                    <div class="flex items-center">
+                        <a href="/" class="flex items-center">
+                            <i class="fas fa-database text-2xl text-blue-600 mr-3"></i>
+                            <h1 class="text-xl font-bold text-gray-900">Doltejo</h1>
+                        </a>
+                    </div>
+                    <div class="flex items-center space-x-4">
+                        {{if .authenticated}}
+                            <a href="/dashboard" class="text-gray-700 hover:text-gray-900">
+                                <i class="fas fa-tachometer-alt mr-1"></i>Dashboard
+                            </a>
+                            <span class="text-gray-700">
+                                <i class="fas fa-user mr-1"></i>{{.current_user}}
+                            </span>
+                            <a href="/logout" class="text-gray-500 hover:text-gray-700">
+                                <i class="fas fa-sign-out-alt mr-1"></i>Logout
+                            </a>
+                        {{else}}
+                            <a href="/login" class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg">
+                                <i class="fas fa-sign-in-alt mr-1"></i>Login
+                            </a>
+                        {{end}}
+                    </div>
+                </div>
+            </div>
+        </nav>
+
+        <!-- Main Content -->
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+            <!-- User Profile Header -->
+            <div class="doltejo-card rounded-lg p-6 mb-8">
+                <div class="flex items-center">
+                    <div class="h-20 w-20 bg-blue-100 rounded-full flex items-center justify-center mr-6">
+                        <i class="fas fa-user text-blue-600 text-2xl"></i>
+                    </div>
+                    <div class="flex-1">
+                        <h1 class="text-3xl font-bold text-gray-900">{{.username}}</h1>
+                        <p class="text-gray-600">Database Developer</p>
+                        {{if .is_own_page}}
+                            <p class="text-sm text-blue-600 mt-1">
+                                <i class="fas fa-info-circle mr-1"></i>This is your profile page
+                            </p>
+                        {{end}}
+                    </div>
+                    {{if .is_own_page}}
+                        <div></div>
+                            <a href="/dashboard" class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg">
+                                <i class="fas fa-tachometer-alt mr-2"></i>Go to Dashboard
+                            </a>
+                        </div>
+                    {{end}}
+                </div>
+            </div>
+
+            <!-- Statistics -->
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
+                <div class="doltejo-card rounded-lg p-6">
+                    <div class="flex items-center">
+                        <div class="p-3 rounded-full bg-blue-100 mr-4">
+                            <i class="fas fa-database text-blue-600 text-xl"></i>
+                        </div>
+                        <div>
+                            <p class="text-sm font-medium text-gray-600">Public Databases</p>
+                            <p class="text-2xl font-bold text-gray-900">{{len .databases}}</p>
+                        </div>
+                    </div>
+                </div>
+                <div class="doltejo-card rounded-lg p-6">
+                    <div class="flex items-center">
+                        <div class="p-3 rounded-full bg-green-100 mr-4">
+                            <i class="fas fa-code-branch text-green-600 text-xl"></i>
+                        </div>
+                        <div>
+                            <p class="text-sm font-medium text-gray-600">Active Projects</p>
+                            <p class="text-2xl font-bold text-gray-900">{{len .databases}}</p>
+                        </div>
+                    </div>
+                </div>
+                <div class="doltejo-card rounded-lg p-6">
+                    <div class="flex items-center">
+                        <div class="p-3 rounded-full bg-purple-100 mr-4">
+                            <i class="fas fa-history text-purple-600 text-xl"></i>
+                        </div>
+                        <div>
+                            <p class="text-sm font-medium text-gray-600">Total Commits</p>
+                            <p class="text-2xl font-bold text-gray-900">-</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Databases Section -->
+            <div class="doltejo-card rounded-lg">
+                <div class="px-6 py-4 border-b border-gray-200">
+                    <h3 class="text-lg font-medium text-gray-900">
+                        <i class="fas fa-database mr-2"></i>
+                        {{if .is_own_page}}Your {{else}}{{.username}}'s {{end}}Databases
+                        {{if not .is_own_page}}<span class="text-sm font-normal text-gray-500">(Public)</span>{{end}}
+                    </h3>
+                </div>
+                <div class="p-6">
+                    {{if .databases}}
+                        <div class="grid gap-4">
+                            {{range .databases}}
+                            <div class="border border-gray-200 rounded-lg p-4 hover:shadow-md transition-shadow">
+                                <div class="flex items-center justify-between">
+                                    <div class="flex-1">
+                                        <h4 class="font-medium text-gray-900 mb-1">
+                                            <a href="/users/{{$.username}}/{{.name}}" class="text-blue-600 hover:text-blue-700">
+                                                <i class="fas fa-database mr-2"></i>{{.name}}
+                                            </a>
+                                        </h4>
+                                        <p class="text-sm text-gray-500 mb-2">{{.description}}</p>
+                                        <div class="flex items-center text-xs text-gray-400 space-x-4">
+                                            <span></span>
+                                                <i class="fas fa-circle text-green-400 mr-1"></i>Dolt
+                                            </span>
+                                            <span>
+                                                <i class="fas fa-eye mr-1"></i>Public
+                                            </span>
+                                        </div>
+                                    </div>
+                                    <div class="flex items-center space-x-2">
+                                        <a href="/users/{{$.username}}/{{.name}}" class="text-blue-600 hover:text-blue-700 p-2" title="View Database">
+                                            <i class="fas fa-eye"></i>
+                                        </a>
+                                        <a href="/users/{{$.username}}/{{.name}}/sql" class="text-blue-600 hover:text-blue-700 p-2" title="SQL Console">
+                                            <i class="fas fa-terminal"></i>
+                                        </a>
+                                    </div>
+                                </div>
+                            </div>
+                            {{end}}
+                        </div>
+                    {{else}}
+                        <div class="text-center py-12">
+                            <i class="fas fa-database text-gray-400 text-6xl mb-4"></i>
+                            <h3 class="text-lg font-medium text-gray-900 mb-2">
+                                {{if .is_own_page}}No databases yet{{else}}No public databases{{end}}
+                            </h3>
+                            <p class="text-gray-500 mb-4">
+                                {{if .is_own_page}}
+                                    Create your first database to get started with Doltejo.
+                                {{else}}
+                                    {{.username}} hasn't made any databases public yet.
+                                {{end}}
+                            </p>
+                            {{if .is_own_page}}
+                                <a href="/dashboard" class="bg-blue-600 hover:bg-blue-700 text-white font-medium py-2 px-4 rounded-lg">
+                                    <i class="fas fa-plus mr-2"></i>Go to Dashboard
+                                </a>
+                            {{end}}
+                        </div>
+                    {{end}}
+                </div>
+            </div>
+        </div>
+    </div>
+</body>
+</html>

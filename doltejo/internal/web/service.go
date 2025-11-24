@@ -55,6 +55,7 @@ func (s *Service) SetupRoutes(router *gin.Engine) {
 
 		public.GET("/register", s.handleRegisterPage)
 		public.POST("/register", s.handleRegister)
+
 	}
 
 	// API routes (require authentication)
@@ -272,11 +273,12 @@ func (s *Service) handleTablePage(c *gin.Context) {
 	}
 
 	c.HTML(http.StatusOK, "table.html", gin.H{
-		"title":    tableName + " - " + dbName + " - " + profileUsername + " - Doltejo",
-		"database": dbName,
-		"table":    tableName,
-		"data":     data,
-		"owner":    profileUsername,
+		"title":          tableName + " - " + dbName + " - " + profileUsername + " - Doltejo",
+		"database":       dbName,
+		"database_owner": profileUsername,
+		"table":          tableName,
+		"data":           data,
+		"owner":          profileUsername,
 	})
 }
 
@@ -308,11 +310,12 @@ func (s *Service) handleCommitsPage(c *gin.Context) {
 		return
 	}
 
-	c.HTML(http.StatusOK, "base.html", gin.H{
-		"title":    "Commits - " + dbName + " - " + profileUsername + " - Doltejo",
-		"database": dbName,
-		"commits":  commits,
-		"owner":    profileUsername,
+	c.HTML(http.StatusOK, "commits.html", gin.H{
+		"title":          "Commits - " + dbName + " - " + profileUsername + " - Doltejo",
+		"database":       dbName,
+		"database_owner": profileUsername,
+		"commits":        commits,
+		"owner":          profileUsername,
 	})
 }
 
@@ -613,50 +616,56 @@ func (s *Service) handleGetCurrentUser(c *gin.Context) {
 
 // SQL Query handlers
 func (s *Service) handleSQLPage(c *gin.Context) {
-	dbName := c.Param("name")
+	profileUsername := c.Param("username")
+	dbName := c.Param("database")
 
 	c.HTML(http.StatusOK, "sql.html", gin.H{
-		"title":         "SQL Query - " + dbName + " - Doltejo",
-		"database":      dbName,
-		"authenticated": s.isAuthenticated(c),
-		"username":      s.getUsername(c),
+		"title":          "SQL Query - " + dbName + " - " + profileUsername + " - Doltejo",
+		"database":       dbName,
+		"database_owner": profileUsername,
+		"authenticated":  s.isAuthenticated(c),
+		"username":       s.getUsername(c),
 	})
 }
 
 func (s *Service) handleSQLQuery(c *gin.Context) {
-	dbName := c.Param("name")
+	profileUsername := c.Param("username")
+	dbName := c.Param("database")
 	query := c.PostForm("query")
 
 	if query == "" {
 		c.HTML(http.StatusBadRequest, "sql.html", gin.H{
-			"title":    "SQL Query - " + dbName + " - Doltejo",
-			"database": dbName,
-			"error":    "Query cannot be empty",
+			"title":          "SQL Query - " + dbName + " - " + profileUsername + " - Doltejo",
+			"database":       dbName,
+			"database_owner": profileUsername,
+			"error":          "Query cannot be empty",
 		})
 		return
 	}
 
 	// Check if user is authenticated using middleware context
-	isAuthenticated := s.isAuthenticated(c)
-
-	// Execute query with restrictions for non-authenticated users
-	result, err := s.executeSQL(dbName, query, isAuthenticated)
+	// Execute SQL with authentication check
+	userDbPath := profileUsername + "/" + dbName
+	result, err := s.executeSQL(userDbPath, query, s.isAuthenticated(c))
 	if err != nil {
 		c.HTML(http.StatusBadRequest, "sql.html", gin.H{
-			"title":    "SQL Query - " + dbName + " - Doltejo",
-			"database": dbName,
-			"error":    err.Error(),
-			"query":    query,
+			"title":          "SQL Query - " + dbName + " - " + profileUsername + " - Doltejo",
+			"database":       dbName,
+			"database_owner": profileUsername,
+			"error":          err.Error(),
+			"query":          query,
 		})
 		return
 	}
 
 	c.HTML(http.StatusOK, "sql.html", gin.H{
-		"title":         "SQL Query - " + dbName + " - Doltejo",
-		"database":      dbName,
-		"query":         query,
-		"result":        result,
-		"authenticated": isAuthenticated,
+		"title":          "SQL Query - " + dbName + " - " + profileUsername + " - Doltejo",
+		"database":       dbName,
+		"database_owner": profileUsername,
+		"result":         result,
+		"query":          query,
+		"authenticated":  s.isAuthenticated(c),
+		"username":       s.getUsername(c),
 	})
 }
 
