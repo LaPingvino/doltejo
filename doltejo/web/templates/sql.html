@@ -1,105 +1,161 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{{.title}}</title>
-    <link href="https://cdn.jsdelivr.net/npm/tailwindcss@2.2.19/dist/tailwind.min.css" rel="stylesheet">
-    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
-    <style>
-        .query-editor {
-            font-family: 'Monaco', 'Menlo', 'Ubuntu Mono', monospace;
-            font-size: 14px;
-            line-height: 1.5;
-        }
-        .security-warning {
-            background: linear-gradient(135deg, #fbbf24 0%, #f59e0b 100%);
-        }
-        .security-info {
-            background: linear-gradient(135deg, #10b981 0%, #059669 100%);
-        }
-        .result-table {
-            max-height: 400px;
-            overflow: auto;
-        }
-    </style>
-</head>
-<body class="bg-gray-50 font-sans">
-    <!-- Header -->
-    <nav class="bg-white shadow-sm border-b">
-        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-            <div class="flex justify-between h-16">
-                <div class="flex items-center space-x-4">
-                    <a href="/" class="flex items-center text-blue-600 hover:text-blue-700">
-                        <i class="fas fa-database text-xl mr-2"></i>
-                        Doltejo
-                    </a>
-                    <span class="text-gray-300">/</span>
-                    <a href="/databases/{{.database}}" class="text-blue-600 hover:text-blue-700">
-                        {{.database}}
-                    </a>
-                    <span class="text-gray-300">/</span>
-                    <h1 class="text-xl font-semibold text-gray-900">SQL Query</h1>
-                </div>
-                <div class="flex items-center space-x-4">
-                    {{if .authenticated}}
-                        <span class="inline-flex items-center px-3 py-1 rounded-full text-xs font-medium bg-green-100 text-green-800">
-                            <i class="fas fa-shield-alt mr-1"></i>Full Access
-                        </span>
-                    {{else}}
-                        <span class="inline-flex items-center px-3 py-1 rounded-full text-xs font-medium bg-yellow-100 text-yellow-800">
-                            <i class="fas fa-eye mr-1"></i>Read Only
-                        </span>
-                        <a href="/login" class="text-blue-600 hover:text-blue-700 text-sm">
-                            Login for full access
+    <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <title>{{.title}}</title>
+        <link
+            href="https://cdn.jsdelivr.net/npm/tailwindcss@2.2.19/dist/tailwind.min.css"
+            rel="stylesheet"
+        />
+        <link
+            href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css"
+            rel="stylesheet"
+        />
+        <style>
+            .query-editor {
+                font-family: "Monaco", "Menlo", "Ubuntu Mono", monospace;
+                font-size: 14px;
+                line-height: 1.5;
+            }
+            .security-warning {
+                background: linear-gradient(135deg, #fbbf24 0%, #f59e0b 100%);
+            }
+            .security-info {
+                background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+            }
+            .result-table {
+                max-height: 400px;
+                overflow: auto;
+            }
+        </style>
+    </head>
+    <body class="bg-gray-50 font-sans">
+        <!-- Header -->
+        <nav class="bg-white shadow-sm border-b">
+            <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+                <div class="flex justify-between h-16">
+                    <div class="flex items-center space-x-4">
+                        <a
+                            href="/"
+                            class="flex items-center text-blue-600 hover:text-blue-700"
+                        >
+                            <i class="fas fa-database text-xl mr-2"></i>
+                            Doltejo
                         </a>
-                    {{end}}
+                        <span class="text-gray-300">/</span>
+                        <a
+                            href="/databases/{{.database}}"
+                            class="text-blue-600 hover:text-blue-700"
+                        >
+                            {{.database}}
+                        </a>
+                        <span class="text-gray-300">/</span>
+                        <h1 class="text-xl font-semibold text-gray-900">
+                            SQL Query
+                        </h1>
+                    </div>
+                    <div class="flex items-center space-x-4">
+                        {{if .authenticated}}
+                        <a
+                            href="/dashboard"
+                            class="text-gray-600 hover:text-gray-700"
+                        >
+                            <i class="fas fa-tachometer-alt mr-1"></i>Dashboard
+                        </a>
+                        <div class="flex items-center space-x-2">
+                            <span
+                                class="inline-flex items-center px-3 py-1 rounded-full text-xs font-medium bg-green-100 text-green-800"
+                            >
+                                <i class="fas fa-shield-alt mr-1"></i>Full
+                                Access
+                            </span>
+                            <span class="text-sm text-gray-600">
+                                <i class="fas fa-user mr-1"></i>{{.username}}
+                            </span>
+                            <a
+                                href="/logout"
+                                class="text-red-600 hover:text-red-700 text-sm"
+                            >
+                                <i class="fas fa-sign-out-alt mr-1"></i>Logout
+                            </a>
+                        </div>
+                        {{else}}
+                        <div class="flex items-center space-x-2">
+                            <span
+                                class="inline-flex items-center px-3 py-1 rounded-full text-xs font-medium bg-yellow-100 text-yellow-800"
+                            >
+                                <i class="fas fa-eye mr-1"></i>Read Only
+                            </span>
+                            <a
+                                href="/login"
+                                class="bg-blue-600 hover:bg-blue-700 text-white px-3 py-1 rounded-md text-sm"
+                            >
+                                <i class="fas fa-sign-in-alt mr-1"></i>Login
+                            </a>
+                        </div>
+                        {{end}}
+                    </div>
                 </div>
             </div>
-        </div>
-    </nav>
+        </nav>
 
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
-        <!-- Security Notice -->
-        {{if not .authenticated}}
-        <div class="security-warning rounded-lg p-4 mb-6 text-white">
-            <div class="flex items-center">
-                <i class="fas fa-exclamation-triangle text-2xl mr-3"></i>
-                <div>
-                    <h3 class="font-semibold">Read-Only Access</h3>
-                    <p class="text-sm mt-1">You can only run SELECT queries with a 10-second timeout. <a href="/login" class="underline font-medium">Login</a> for full database access.</p>
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
+            <!-- Security Notice -->
+            {{if not .authenticated}}
+            <div class="security-warning rounded-lg p-4 mb-6 text-white">
+                <div class="flex items-center">
+                    <i class="fas fa-exclamation-triangle text-2xl mr-3"></i>
+                    <div>
+                        <h3 class="font-semibold">Read-Only Access</h3>
+                        <p class="text-sm mt-1">
+                            You can only run SELECT queries with a 10-second
+                            timeout.
+                            <a href="/login" class="underline font-medium"
+                                >Login</a
+                            >
+                            for full database access.
+                        </p>
+                    </div>
                 </div>
             </div>
-        </div>
-        {{else}}
-        <div class="security-info rounded-lg p-4 mb-6 text-white">
-            <div class="flex items-center">
-                <i class="fas fa-check-circle text-2xl mr-3"></i>
-                <div>
-                    <h3 class="font-semibold">Full Database Access</h3>
-                    <p class="text-sm mt-1">You can run any SQL query including DDL and DML operations with a 30-second timeout.</p>
+            {{else}}
+            <div class="security-info rounded-lg p-4 mb-6 text-white">
+                <div class="flex items-center">
+                    <i class="fas fa-check-circle text-2xl mr-3"></i>
+                    <div>
+                        <h3 class="font-semibold">Full Database Access</h3>
+                        <p class="text-sm mt-1">
+                            You can run any SQL query including DDL and DML
+                            operations with a 30-second timeout.
+                        </p>
+                    </div>
                 </div>
             </div>
-        </div>
-        {{end}}
+            {{end}}
 
-        <!-- Query Interface -->
-        <div class="bg-white rounded-lg shadow-sm mb-6">
-            <div class="px-6 py-4 border-b border-gray-200">
-                <h2 class="text-lg font-medium text-gray-900">SQL Query Interface</h2>
-            </div>
+            <!-- Query Interface -->
+            <div class="bg-white rounded-lg shadow-sm mb-6">
+                <div class="px-6 py-4 border-b border-gray-200">
+                    <h2 class="text-lg font-medium text-gray-900">
+                        SQL Query Interface
+                    </h2>
+                </div>
 
-            <form method="POST" class="p-6">
-                <div class="mb-4">
-                    <label for="query" class="block text-sm font-medium text-gray-700 mb-2">
-                        SQL Query
-                    </label>
-                    <textarea
-                        id="query"
-                        name="query"
-                        rows="8"
-                        class="query-editor w-full px-3 py-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-                        placeholder="{{if .authenticated}}-- You can run any SQL query
+                <form method="POST" class="p-6">
+                    <div class="mb-4">
+                        <label
+                            for="query"
+                            class="block text-sm font-medium text-gray-700 mb-2"
+                        >
+                            SQL Query
+                        </label>
+                        <textarea
+                            id="query"
+                            name="query"
+                            rows="8"
+                            class="query-editor w-full px-3 py-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                            placeholder="{{if .authenticated}}-- You can run any SQL query
 SELECT * FROM users;
 CREATE TABLE example (id INT, name VARCHAR(100));
 INSERT INTO users VALUES (3, 'Alice', 'alice@example.com');{{else}}-- Read-only mode: SELECT queries only
@@ -107,109 +163,150 @@ SELECT * FROM users;
 SELECT COUNT(*) FROM users WHERE name LIKE '%John%';
 SHOW TABLES;
 DESCRIBE users;{{end}}"
-                    >{{.query}}</textarea>
-                </div>
-
-                <div class="flex items-center justify-between">
-                    <div class="flex items-center space-x-4">
-                        <button
-                            type="submit"
-                            class="inline-flex items-center px-4 py-2 border border-transparent text-sm font-medium rounded-md shadow-sm text-white bg-blue-600 hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
                         >
-                            <i class="fas fa-play mr-2"></i>Execute Query
-                        </button>
-                        <button
-                            type="button"
-                            onclick="clearQuery()"
-                            class="inline-flex items-center px-4 py-2 border border-gray-300 text-sm font-medium rounded-md text-gray-700 bg-white hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-blue-500"
+{{.query}}</textarea
                         >
-                            <i class="fas fa-eraser mr-2"></i>Clear
-                        </button>
                     </div>
-                    <div class="text-sm text-gray-500">
-                        {{if .authenticated}}
-                            Timeout: 30 seconds
-                        {{else}}
-                            Timeout: 10 seconds • Read-only mode
-                        {{end}}
-                    </div>
-                </div>
-            </form>
-        </div>
 
-        <!-- Query Examples -->
-        {{if not .authenticated}}
-        <div class="bg-white rounded-lg shadow-sm mb-6">
-            <div class="px-6 py-4 border-b border-gray-200">
-                <h3 class="text-lg font-medium text-gray-900">Example Queries (Read-Only)</h3>
-            </div>
-            <div class="p-6">
-                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div class="border border-gray-200 rounded-lg p-4">
-                        <h4 class="font-medium text-gray-900 mb-2">List all data</h4>
-                        <code class="text-sm text-gray-600 bg-gray-50 p-2 rounded block">SELECT * FROM users;</code>
-                        <button onclick="setQuery('SELECT * FROM users;')" class="text-blue-600 hover:text-blue-700 text-sm mt-2">
-                            Use this query
-                        </button>
+                    <div class="flex items-center justify-between">
+                        <div class="flex items-center space-x-4">
+                            <button
+                                type="submit"
+                                class="inline-flex items-center px-4 py-2 border border-transparent text-sm font-medium rounded-md shadow-sm text-white bg-blue-600 hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                            >
+                                <i class="fas fa-play mr-2"></i>Execute Query
+                            </button>
+                            <button
+                                type="button"
+                                onclick="clearQuery()"
+                                class="inline-flex items-center px-4 py-2 border border-gray-300 text-sm font-medium rounded-md text-gray-700 bg-white hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                            >
+                                <i class="fas fa-eraser mr-2"></i>Clear
+                            </button>
+                        </div>
+                        <div class="text-sm text-gray-500">
+                            {{if .authenticated}} Timeout: 30 seconds {{else}}
+                            Timeout: 10 seconds • Read-only mode {{end}}
+                        </div>
                     </div>
-                    <div class="border border-gray-200 rounded-lg p-4">
-                        <h4 class="font-medium text-gray-900 mb-2">Count rows</h4>
-                        <code class="text-sm text-gray-600 bg-gray-50 p-2 rounded block">SELECT COUNT(*) FROM users;</code>
-                        <button onclick="setQuery('SELECT COUNT(*) FROM users;')" class="text-blue-600 hover:text-blue-700 text-sm mt-2">
-                            Use this query
-                        </button>
-                    </div>
-                    <div class="border border-gray-200 rounded-lg p-4">
-                        <h4 class="font-medium text-gray-900 mb-2">Show tables</h4>
-                        <code class="text-sm text-gray-600 bg-gray-50 p-2 rounded block">SHOW TABLES;</code>
-                        <button onclick="setQuery('SHOW TABLES;')" class="text-blue-600 hover:text-blue-700 text-sm mt-2">
-                            Use this query
-                        </button>
-                    </div>
-                    <div class="border border-gray-200 rounded-lg p-4">
-                        <h4 class="font-medium text-gray-900 mb-2">Table structure</h4>
-                        <code class="text-sm text-gray-600 bg-gray-50 p-2 rounded block">DESCRIBE users;</code>
-                        <button onclick="setQuery('DESCRIBE users;')" class="text-blue-600 hover:text-blue-700 text-sm mt-2">
-                            Use this query
-                        </button>
-                    </div>
-                </div>
-            </div>
-        </div>
-        {{end}}
-
-        <!-- Error Display -->
-        {{if .error}}
-        <div class="bg-red-50 border border-red-200 rounded-lg p-4 mb-6">
-            <div class="flex items-start">
-                <i class="fas fa-exclamation-circle text-red-500 text-xl mr-3 mt-1"></i>
-                <div>
-                    <h3 class="text-red-800 font-semibold">Query Error</h3>
-                    <p class="text-red-700 mt-1 font-mono text-sm">{{.error}}</p>
-                </div>
-            </div>
-        </div>
-        {{end}}
-
-        <!-- Results Display -->
-        {{if .result}}
-        <div class="bg-white rounded-lg shadow-sm">
-            <div class="px-6 py-4 border-b border-gray-200">
-                <div class="flex items-center justify-between">
-                    <h3 class="text-lg font-medium text-gray-900">Query Results</h3>
-                    <div class="text-sm text-gray-500">
-                        {{len .result}} rows returned
-                    </div>
-                </div>
+                </form>
             </div>
 
+            <!-- Query Examples -->
+            {{if not .authenticated}}
+            <div class="bg-white rounded-lg shadow-sm mb-6">
+                <div class="px-6 py-4 border-b border-gray-200">
+                    <h3 class="text-lg font-medium text-gray-900">
+                        Example Queries (Read-Only)
+                    </h3>
+                </div>
+                <div class="p-6">
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div class="border border-gray-200 rounded-lg p-4">
+                            <h4 class="font-medium text-gray-900 mb-2">
+                                List all data
+                            </h4>
+                            <code
+                                class="text-sm text-gray-600 bg-gray-50 p-2 rounded block"
+                                >SELECT * FROM users;</code
+                            >
+                            <button
+                                onclick="setQuery('SELECT * FROM users;')"
+                                class="text-blue-600 hover:text-blue-700 text-sm mt-2"
+                            >
+                                Use this query
+                            </button>
+                        </div>
+                        <div class="border border-gray-200 rounded-lg p-4">
+                            <h4 class="font-medium text-gray-900 mb-2">
+                                Count rows
+                            </h4>
+                            <code
+                                class="text-sm text-gray-600 bg-gray-50 p-2 rounded block"
+                                >SELECT COUNT(*) FROM users;</code
+                            >
+                            <button
+                                onclick="setQuery('SELECT COUNT(*) FROM users;')"
+                                class="text-blue-600 hover:text-blue-700 text-sm mt-2"
+                            >
+                                Use this query
+                            </button>
+                        </div>
+                        <div class="border border-gray-200 rounded-lg p-4">
+                            <h4 class="font-medium text-gray-900 mb-2">
+                                Show tables
+                            </h4>
+                            <code
+                                class="text-sm text-gray-600 bg-gray-50 p-2 rounded block"
+                                >SHOW TABLES;</code
+                            >
+                            <button
+                                onclick="setQuery('SHOW TABLES;')"
+                                class="text-blue-600 hover:text-blue-700 text-sm mt-2"
+                            >
+                                Use this query
+                            </button>
+                        </div>
+                        <div class="border border-gray-200 rounded-lg p-4">
+                            <h4 class="font-medium text-gray-900 mb-2">
+                                Table structure
+                            </h4>
+                            <code
+                                class="text-sm text-gray-600 bg-gray-50 p-2 rounded block"
+                                >DESCRIBE users;</code
+                            >
+                            <button
+                                onclick="setQuery('DESCRIBE users;')"
+                                class="text-blue-600 hover:text-blue-700 text-sm mt-2"
+                            >
+                                Use this query
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            {{end}}
+
+            <!-- Error Display -->
+            {{if .error}}
+            <div class="bg-red-50 border border-red-200 rounded-lg p-4 mb-6">
+                <div class="flex items-start">
+                    <i
+                        class="fas fa-exclamation-circle text-red-500 text-xl mr-3 mt-1"
+                    ></i>
+                    <div>
+                        <h3 class="text-red-800 font-semibold">Query Error</h3>
+                        <p class="text-red-700 mt-1 font-mono text-sm">
+                            {{.error}}
+                        </p>
+                    </div>
+                </div>
+            </div>
+            {{end}}
+
+            <!-- Results Display -->
             {{if .result}}
+            <div class="bg-white rounded-lg shadow-sm">
+                <div class="px-6 py-4 border-b border-gray-200">
+                    <div class="flex items-center justify-between">
+                        <h3 class="text-lg font-medium text-gray-900">
+                            Query Results
+                        </h3>
+                        <div class="text-sm text-gray-500">
+                            {{len .result}} rows returned
+                        </div>
+                    </div>
+                </div>
+
+                {{if .result}}
                 <div class="result-table">
                     <table class="min-w-full divide-y divide-gray-200">
                         <thead class="bg-gray-50 sticky top-0">
                             <tr>
                                 {{range $key, $value := index .result 0}}
-                                <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                                <th
+                                    class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider"
+                                >
                                     {{$key}}
                                 </th>
                                 {{end}}
@@ -219,8 +316,13 @@ DESCRIBE users;{{end}}"
                             {{range .result}}
                             <tr class="hover:bg-gray-50">
                                 {{range $key, $value := .}}
-                                <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900 font-mono">
-                                    {{if $value}}{{$value}}{{else}}<span class="text-gray-400">NULL</span>{{end}}
+                                <td
+                                    class="px-6 py-4 whitespace-nowrap text-sm text-gray-900 font-mono"
+                                >
+                                    {{if $value}}{{$value}}{{else}}<span
+                                        class="text-gray-400"
+                                        >NULL</span
+                                    >{{end}}
                                 </td>
                                 {{end}}
                             </tr>
@@ -228,61 +330,69 @@ DESCRIBE users;{{end}}"
                         </tbody>
                     </table>
                 </div>
-            {{else}}
+                {{else}}
                 <div class="p-6 text-center text-gray-500">
                     <i class="fas fa-info-circle text-2xl mb-2"></i>
                     <p>Query executed successfully but returned no data.</p>
                 </div>
+                {{end}}
+            </div>
             {{end}}
+
+            <!-- Navigation -->
+            <div class="mt-6 flex justify-between">
+                <a
+                    href="/databases/{{.database}}"
+                    class="inline-flex items-center px-4 py-2 border border-gray-300 rounded-md shadow-sm text-sm font-medium text-gray-700 bg-white hover:bg-gray-50"
+                >
+                    <i class="fas fa-arrow-left mr-2"></i>
+                    Back to {{.database}}
+                </a>
+
+                {{if not .authenticated}}
+                <a
+                    href="/login"
+                    class="inline-flex items-center px-4 py-2 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-blue-600 hover:bg-blue-700"
+                >
+                    <i class="fas fa-unlock mr-2"></i>
+                    Login for Full Access
+                </a>
+                {{end}}
+            </div>
         </div>
-        {{end}}
 
-        <!-- Navigation -->
-        <div class="mt-6 flex justify-between">
-            <a href="/databases/{{.database}}" class="inline-flex items-center px-4 py-2 border border-gray-300 rounded-md shadow-sm text-sm font-medium text-gray-700 bg-white hover:bg-gray-50">
-                <i class="fas fa-arrow-left mr-2"></i>
-                Back to {{.database}}
-            </a>
+        <script>
+            function clearQuery() {
+                document.getElementById("query").value = "";
+            }
 
-            {{if not .authenticated}}
-            <a href="/login" class="inline-flex items-center px-4 py-2 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-blue-600 hover:bg-blue-700">
-                <i class="fas fa-unlock mr-2"></i>
-                Login for Full Access
-            </a>
-            {{end}}
-        </div>
-    </div>
+            function setQuery(query) {
+                document.getElementById("query").value = query;
+            }
 
-    <script>
-        function clearQuery() {
-            document.getElementById('query').value = '';
-        }
+            // Auto-focus on query textarea
+            document.addEventListener("DOMContentLoaded", function () {
+                document.getElementById("query").focus();
+            });
 
-        function setQuery(query) {
-            document.getElementById('query').value = query;
-        }
+            // Simple notification system
+            function showNotification(message, type = "info") {
+                const notification = document.createElement("div");
+                notification.className = `fixed top-4 right-4 p-4 rounded-lg shadow-lg z-50 ${
+                    type === "error"
+                        ? "bg-red-500"
+                        : type === "success"
+                          ? "bg-green-500"
+                          : "bg-blue-500"
+                } text-white`;
+                notification.textContent = message;
 
-        // Auto-focus on query textarea
-        document.addEventListener('DOMContentLoaded', function() {
-            document.getElementById('query').focus();
-        });
+                document.body.appendChild(notification);
 
-        // Simple notification system
-        function showNotification(message, type = 'info') {
-            const notification = document.createElement('div');
-            notification.className = `fixed top-4 right-4 p-4 rounded-lg shadow-lg z-50 ${
-                type === 'error' ? 'bg-red-500' :
-                type === 'success' ? 'bg-green-500' :
-                'bg-blue-500'
-            } text-white`;
-            notification.textContent = message;
-
-            document.body.appendChild(notification);
-
-            setTimeout(() => {
-                notification.remove();
-            }, 5000);
-        }
-    </script>
-</body>
+                setTimeout(() => {
+                    notification.remove();
+                }, 5000);
+            }
+        </script>
+    </body>
 </html>

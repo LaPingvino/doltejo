@@ -89,6 +89,7 @@
                                 Get Started
                             </h2>
                             <div class="space-y-4">
+                                {{if not .use_config_auth}}
                                 <a
                                     href="/register"
                                     class="inline-block bg-blue-600 hover:bg-blue-700 text-white font-semibold py-3 px-8 rounded-lg transition duration-300 mr-4"
@@ -96,17 +97,20 @@
                                     <i class="fas fa-user-plus mr-2"></i>Create
                                     Account
                                 </a>
+                                {{end}}
                                 <a
                                     href="/login"
-                                    class="inline-block bg-gray-600 hover:bg-gray-700 text-white font-semibold py-3 px-8 rounded-lg transition duration-300"
+                                    class="inline-block {{if .use_config_auth}}bg-blue-600 hover:bg-blue-700{{else}}bg-gray-600 hover:bg-gray-700{{end}} text-white font-semibold py-3 px-8 rounded-lg transition duration-300"
                                 >
                                     <i class="fas fa-sign-in-alt mr-2"></i>Sign
                                     In
                                 </a>
                             </div>
                             <p class="text-gray-600 text-sm mt-4">
-                                Already have an account? Sign in to access your
-                                databases.
+                                {{if .use_config_auth}} Sign in with your
+                                configured credentials to access databases.
+                                {{else}} Already have an account? Sign in to
+                                access your databases. {{end}}
                             </p>
                         </div>
                     </div>

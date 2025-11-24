@@ -63,24 +63,27 @@ func main() {
 		log.Fatal("Failed to initialize Dolt service:", err)
 	}
 
-	var webService *web.Service
-
-	// Initialize authentication service based on config
-	if cfg.Auth.Method == "config" {
-		// Use config-based authentication
-		configAuthService := auth.NewConfigAuthService(cfg)
-		webService = web.NewWithConfigAuth(doltService, configAuthService, cfg)
-	} else {
-		// Use database-based authentication (fallback/legacy)
-		db, err := database.New(cfg.Server.DatabasePath)
-		if err != nil {
-			log.Fatal("Failed to initialize database:", err)
-		}
-		defer db.Close()
-
-		dbAuthService := auth.New(cfg.Server.JWTSecret, db.GetDB())
-		webService = web.New(db, doltService, dbAuthService)
+	// Always use database-based authentication
+	db, err := database.New(cfg.Server.DatabasePath)
+	if err != nil {
+		log.Fatal("Failed to initialize database:", err)
 	}
+	defer db.Close()
+
+	// If using config auth, populate database from config
+	if cfg.Auth.Method == "config" {
+		if err := db.PopulateUsersFromConfig(cfg); err != nil {
+			log.Fatal("Failed to populate users from config:", err)
+		}
+	}
+
+	// Sync existing filesystem databases into metadata database
+	if err := db.SyncFilesystemDatabases(doltService); err != nil {
+		log.Printf("Warning: Failed to sync filesystem databases: %v", err)
+	}
+
+	dbAuthService := auth.New(cfg.Server.JWTSecret, db.GetDB())
+	webService := web.New(db, doltService, dbAuthService)
 
 	// Set up Gin router
 	if getEnv("GIN_MODE", "debug") == "release" {

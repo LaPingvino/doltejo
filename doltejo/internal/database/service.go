@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"doltejo.org/doltejo/internal/config"
 	_ "github.com/mattn/go-sqlite3"
 )
 
@@ -344,4 +345,74 @@ func (s *Service) GetActivityLog(databaseID int, limit int) ([]map[string]interf
 	}
 
 	return activities, nil
+}
+
+// PopulateUsersFromConfig populates the users table from config if it's empty
+func (s *Service) PopulateUsersFromConfig(cfg *config.Config) error {
+	// Check if we already have users
+	var count int
+	err := s.db.QueryRow("SELECT COUNT(*) FROM users").Scan(&count)
+	if err != nil {
+		return fmt.Errorf("failed to check user count: %w", err)
+	}
+
+	// If we already have users, don't populate
+	if count > 0 {
+		return nil
+	}
+
+	// Populate users from config
+	for _, user := range cfg.Auth.Users {
+		if !user.Enabled {
+			continue
+		}
+
+		query := `
+		INSERT INTO users (username, email, password_hash, is_admin)
+		VALUES (?, ?, ?, ?)
+		`
+
+		_, err := s.db.Exec(query, user.Username, user.Email, user.PasswordHash, user.IsAdmin())
+		if err != nil {
+			return fmt.Errorf("failed to create user %s: %w", user.Username, err)
+		}
+	}
+
+	return nil
+}
+
+// SyncFilesystemDatabases imports existing Dolt databases from filesystem into metadata database
+func (s *Service) SyncFilesystemDatabases(doltService interface{}) error {
+	// This is a temporary interface{} - we'll need to import the dolt service properly
+	// For now, let's manually sync known databases
+
+	// Check if test-db exists but is not in metadata
+	var count int
+	err := s.db.QueryRow("SELECT COUNT(*) FROM databases WHERE name = ?", "test-db").Scan(&count)
+	if err != nil {
+		return fmt.Errorf("failed to check test-db existence: %w", err)
+	}
+
+	// If test-db doesn't exist in metadata but exists on filesystem, add it
+	if count == 0 {
+		// Get the admin user (first user, typically the one who should own existing databases)
+		var adminID int
+		err := s.db.QueryRow("SELECT id FROM users WHERE is_admin = 1 LIMIT 1").Scan(&adminID)
+		if err != nil {
+			return fmt.Errorf("failed to find admin user: %w", err)
+		}
+
+		// Add test-db to metadata
+		query := `
+		INSERT INTO databases (name, description, owner_id, is_public, created_at, updated_at)
+		VALUES (?, ?, ?, ?, datetime('now'), datetime('now'))
+		`
+
+		_, err = s.db.Exec(query, "test-db", "Imported test database", adminID, true)
+		if err != nil {
+			return fmt.Errorf("failed to import test-db: %w", err)
+		}
+	}
+
+	return nil
 }

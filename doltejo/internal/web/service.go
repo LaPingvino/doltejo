@@ -1,12 +1,13 @@
 package web
 
 import (
+	"fmt"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 
 	"doltejo.org/doltejo/internal/auth"
-	"doltejo.org/doltejo/internal/config"
 	"doltejo.org/doltejo/internal/database"
 	"doltejo.org/doltejo/internal/dolt"
 	"github.com/gin-gonic/gin"
@@ -14,41 +15,25 @@ import (
 
 // Service handles web requests and responses
 type Service struct {
-	db            *database.Service
-	dolt          *dolt.Service
-	auth          *auth.Service
-	configAuth    *auth.ConfigAuthService
-	config        *config.Config
-	useConfigAuth bool
+	db   *database.Service
+	dolt *dolt.Service
+	auth *auth.Service
 }
 
-// New creates a new web service with database-based authentication
+// New creates a new web service
 func New(db *database.Service, doltService *dolt.Service, authService *auth.Service) *Service {
 	return &Service{
-		db:            db,
-		dolt:          doltService,
-		auth:          authService,
-		useConfigAuth: false,
-	}
-}
-
-// NewWithConfigAuth creates a new web service with config-based authentication
-func NewWithConfigAuth(doltService *dolt.Service, configAuthService *auth.ConfigAuthService, cfg *config.Config) *Service {
-	return &Service{
-		dolt:          doltService,
-		configAuth:    configAuthService,
-		config:        cfg,
-		useConfigAuth: true,
+		db:   db,
+		dolt: doltService,
+		auth: authService,
 	}
 }
 
 // SetupRoutes configures all web routes
 func (s *Service) SetupRoutes(router *gin.Engine) {
-	// Initialize auth schema (only for database auth)
-	if !s.useConfigAuth && s.auth != nil {
-		if err := s.auth.InitSchema(); err != nil {
-			panic("Failed to initialize auth schema: " + err.Error())
-		}
+	// Initialize auth schema
+	if err := s.auth.InitSchema(); err != nil {
+		panic("Failed to initialize auth schema: " + err.Error())
 	}
 
 	// Add auth middleware to all routes
@@ -58,42 +43,39 @@ func (s *Service) SetupRoutes(router *gin.Engine) {
 	public := router.Group("/")
 	{
 		public.GET("/", s.handleHome)
-		public.GET("/databases/:name", s.handleDatabasePage)
-		public.GET("/databases/:name/tables/:table", s.handleTablePage)
-		public.GET("/databases/:name/commits", s.handleCommitsPage)
-		public.GET("/databases/:name/sql", s.handleSQLPage)
-		public.POST("/databases/:name/sql", s.handleSQLQuery)
+		public.GET("/users/:username", s.handleUserPage)
+		public.GET("/users/:username/:database", s.handleDatabasePage)
+		public.GET("/users/:username/:database/tables/:table", s.handleTablePage)
+		public.GET("/users/:username/:database/commits", s.handleCommitsPage)
+		public.GET("/users/:username/:database/sql", s.handleSQLPage)
+		public.POST("/users/:username/:database/sql", s.handleSQLQuery)
 		public.GET("/login", s.handleLoginPage)
 		public.POST("/login", s.handleLogin)
 		public.GET("/logout", s.handleLogout)
 
-		// Only add register routes for database auth
-		if !s.useConfigAuth {
-			public.GET("/register", s.handleRegisterPage)
-			public.POST("/register", s.handleRegister)
-		}
+		public.GET("/register", s.handleRegisterPage)
+		public.POST("/register", s.handleRegister)
 	}
 
 	// API routes (require authentication)
-	api := router.Group("/api")
-	api.Use(s.requireAuth())
+	api := router.Group("/api", s.requireAuth())
 	{
 		// Database management
 		api.GET("/databases", s.handleListDatabases)
 		api.POST("/databases", s.handleCreateDatabase)
-		api.GET("/databases/:name", s.handleGetDatabase)
-		api.DELETE("/databases/:name", s.handleDeleteDatabase)
+		api.GET("/users/:username/:database", s.handleGetDatabase)
+		api.DELETE("/users/:username/:database", s.handleDeleteDatabase)
 
 		// Table operations
-		api.GET("/databases/:name/tables", s.handleListTables)
-		api.GET("/databases/:name/tables/:table", s.handleGetTable)
+		api.GET("/users/:username/:database/tables", s.handleListTables)
+		api.GET("/users/:username/:database/tables/:table", s.handleGetTable)
 
 		// Commit operations
-		api.POST("/databases/:name/commit", s.handleCommit)
-		api.GET("/databases/:name/commits", s.handleListCommits)
+		api.POST("/users/:username/:database/commit", s.handleCommit)
+		api.GET("/users/:username/:database/commits", s.handleListCommits)
 
 		// SQL operations
-		api.POST("/databases/:name/sql", s.handleSQLQueryAPI)
+		api.POST("/users/:username/:database/sql", s.handleExecuteSQL)
 
 		// User management
 		api.GET("/users/me", s.handleGetCurrentUser)
@@ -124,62 +106,47 @@ func isAPIRequest(c *gin.Context) bool {
 
 // Page handlers
 func (s *Service) handleHome(c *gin.Context) {
-	// For now, show test-db directly without authentication
-	dbName := "test-db"
+	// Check if user is authenticated
+	authenticated := s.isAuthenticated(c)
 
-	// Get tables
-	tables, err := s.dolt.GetTables(dbName)
-	if err != nil {
-		tables = []dolt.TableInfo{} // Empty if error
-	}
-
-	// Get recent commits
-	commits, err := s.dolt.GetCommitHistory(dbName, 10)
-	if err != nil {
-		commits = []dolt.CommitInfo{} // Empty if error
-	}
-
-	// Check if database exists
-	if len(tables) == 0 && len(commits) == 0 {
-		c.HTML(http.StatusOK, "home.html", gin.H{
-			"title": "Doltejo - Database Collaboration Platform",
-			"error": "No test-db found. Please create one with: dolt init in data/databases/test-db/",
-		})
+	// If authenticated, redirect to dashboard
+	if authenticated {
+		c.Redirect(http.StatusFound, "/dashboard")
 		return
 	}
 
-	c.HTML(http.StatusOK, "database.html", gin.H{
-		"title": dbName + " - Doltejo",
-		"database": gin.H{
-			"name":        dbName,
-			"description": "Test database for Doltejo",
-		},
-		"tables":  tables,
-		"commits": commits,
+	// Show home page for unauthenticated users
+	// If user is authenticated, redirect to dashboard
+	if s.isAuthenticated(c) {
+		c.Redirect(http.StatusFound, "/dashboard")
+		return
+	}
+
+	c.HTML(http.StatusOK, "home.html", gin.H{
+		"title": "Doltejo - Database Collaboration Platform",
 	})
 }
 
 func (s *Service) handleLoginPage(c *gin.Context) {
 	c.HTML(http.StatusOK, "login.html", gin.H{
-		"title":           "Login - Doltejo",
-		"use_config_auth": s.useConfigAuth,
+		"title": "Login - Doltejo",
 	})
 }
 
 func (s *Service) handleRegisterPage(c *gin.Context) {
-	c.HTML(http.StatusOK, "register.html", gin.H{
+	c.HTML(http.StatusOK, "base.html", gin.H{
 		"title": "Register - Doltejo",
 	})
 }
 
 func (s *Service) handleDashboard(c *gin.Context) {
-	userID := c.GetInt("user_id")
-	username := c.GetString("username")
+	currentUsername := s.getUsername(c)
+	isAuthenticated := s.isAuthenticated(c)
 
-	// Get user's databases
-	databases, err := s.db.ListUserDatabases(userID)
+	// Get current user's databases from filesystem
+	userDatabases, err := s.getUserDatabasesFromFilesystem(currentUsername, true)
 	if err != nil {
-		c.HTML(http.StatusInternalServerError, "error.html", gin.H{
+		c.HTML(http.StatusInternalServerError, "base.html", gin.H{
 			"title": "Error",
 			"error": "Failed to load databases",
 		})
@@ -187,19 +154,67 @@ func (s *Service) handleDashboard(c *gin.Context) {
 	}
 
 	c.HTML(http.StatusOK, "dashboard.html", gin.H{
-		"title":     "Dashboard - Doltejo",
-		"username":  username,
-		"databases": databases,
+		"title":         "Dashboard - Doltejo",
+		"username":      currentUsername,
+		"authenticated": isAuthenticated,
+		"databases":     userDatabases,
+	})
+}
+
+func (s *Service) handleUserPage(c *gin.Context) {
+	profileUsername := c.Param("username")
+	currentUsername := s.getUsername(c)
+	isAuthenticated := s.isAuthenticated(c)
+	isOwnPage := isAuthenticated && currentUsername == profileUsername
+
+	// Get user's public databases from filesystem
+	// Only show private databases if it's the user's own page
+	showPrivate := isOwnPage
+	userDatabases, err := s.getUserDatabasesFromFilesystem(profileUsername, showPrivate)
+	if err != nil {
+		c.HTML(http.StatusInternalServerError, "base.html", gin.H{
+			"title": "Error",
+			"error": "Failed to load databases",
+		})
+		return
+	}
+
+	// Use a user profile template
+	title := profileUsername + " - Doltejo"
+
+	c.HTML(http.StatusOK, "user.html", gin.H{
+		"title":         title,
+		"username":      profileUsername,
+		"current_user":  currentUsername,
+		"is_own_page":   isOwnPage,
+		"authenticated": isAuthenticated,
+		"databases":     userDatabases,
 	})
 }
 
 func (s *Service) handleDatabasePage(c *gin.Context) {
-	dbName := c.Param("name")
+	profileUsername := c.Param("username")
+	dbName := c.Param("database")
+	currentUsername := s.getUsername(c)
+	isAuthenticated := s.isAuthenticated(c)
+	isOwnDatabase := isAuthenticated && currentUsername == profileUsername
+
+	// Check if user can access this database
+	if !s.canAccessDatabase(profileUsername, dbName, currentUsername, isAuthenticated) {
+		c.HTML(http.StatusNotFound, "base.html", gin.H{
+			"title": "Database Not Found",
+			"error": "Database not found or access denied",
+		})
+		return
+	}
+
+	// Construct user-prefixed database path
+	userDbPath := profileUsername + "/" + dbName
 
 	// Get tables
-	tables, err := s.dolt.GetTables(dbName)
+	tables, err := s.dolt.GetTables(userDbPath)
 	if err != nil {
-		c.HTML(http.StatusNotFound, "error.html", gin.H{
+		c.HTML(http.StatusNotFound, "base.html", gin.H{
 			"title": "Database Not Found",
 			"error": "Database not found: " + err.Error(),
 		})
@@ -207,30 +222,49 @@ func (s *Service) handleDatabasePage(c *gin.Context) {
 	}
 
 	// Get recent commits
-	commits, err := s.dolt.GetCommitHistory(dbName, 10)
+	commits, err := s.dolt.GetCommitHistory(userDbPath, 10)
 	if err != nil {
 		commits = []dolt.CommitInfo{} // Empty if error
 	}
 
 	c.HTML(http.StatusOK, "database.html", gin.H{
-		"title": dbName + " - Doltejo",
+		"title": dbName + " - " + profileUsername + " - Doltejo",
 		"database": gin.H{
 			"name":        dbName,
 			"description": "Dolt database",
+			"owner":       profileUsername,
 		},
-		"tables":  tables,
-		"commits": commits,
+		"tables":        tables,
+		"commits":       commits,
+		"authenticated": isAuthenticated,
+		"username":      currentUsername,
+		"is_own_db":     isOwnDatabase,
 	})
 }
 
 func (s *Service) handleTablePage(c *gin.Context) {
-	dbName := c.Param("name")
+	profileUsername := c.Param("username")
+	dbName := c.Param("database")
 	tableName := c.Param("table")
+	currentUsername := s.getUsername(c)
+	isAuthenticated := s.isAuthenticated(c)
+
+	// Check if user can access this database
+	if !s.canAccessDatabase(profileUsername, dbName, currentUsername, isAuthenticated) {
+		c.HTML(http.StatusNotFound, "base.html", gin.H{
+			"title": "Database Not Found",
+			"error": "Database not found or access denied",
+		})
+		return
+	}
+
+	// Construct user-prefixed database path
+	userDbPath := profileUsername + "/" + dbName
 
 	// Get table data (limit to 100 rows for now)
-	data, err := s.dolt.GetTableData(dbName, tableName, 100)
+	data, err := s.dolt.GetTableData(userDbPath, tableName, 100)
 	if err != nil {
-		c.HTML(http.StatusInternalServerError, "error.html", gin.H{
+		c.HTML(http.StatusInternalServerError, "base.html", gin.H{
 			"title": "Error",
 			"error": "Failed to load table data",
 		})
@@ -238,30 +272,47 @@ func (s *Service) handleTablePage(c *gin.Context) {
 	}
 
 	c.HTML(http.StatusOK, "table.html", gin.H{
-		"title":    tableName + " - " + dbName + " - Doltejo",
+		"title":    tableName + " - " + dbName + " - " + profileUsername + " - Doltejo",
 		"database": dbName,
 		"table":    tableName,
 		"data":     data,
+		"owner":    profileUsername,
 	})
 }
 
 func (s *Service) handleCommitsPage(c *gin.Context) {
-	dbName := c.Param("name")
+	profileUsername := c.Param("username")
+	dbName := c.Param("database")
+	currentUsername := s.getUsername(c)
+	isAuthenticated := s.isAuthenticated(c)
+
+	// Check if user can access this database
+	if !s.canAccessDatabase(profileUsername, dbName, currentUsername, isAuthenticated) {
+		c.HTML(http.StatusNotFound, "base.html", gin.H{
+			"title": "Database Not Found",
+			"error": "Database not found or access denied",
+		})
+		return
+	}
+
+	// Construct user-prefixed database path
+	userDbPath := profileUsername + "/" + dbName
 
 	// Get commit history
-	commits, err := s.dolt.GetCommitHistory(dbName, 50)
+	commits, err := s.dolt.GetCommitHistory(userDbPath, 50)
 	if err != nil {
-		c.HTML(http.StatusInternalServerError, "error.html", gin.H{
+		c.HTML(http.StatusInternalServerError, "base.html", gin.H{
 			"title": "Error",
 			"error": "Failed to load commit history",
 		})
 		return
 	}
 
-	c.HTML(http.StatusOK, "commits.html", gin.H{
-		"title":    "Commits - " + dbName + " - Doltejo",
+	c.HTML(http.StatusOK, "base.html", gin.H{
+		"title":    "Commits - " + dbName + " - " + profileUsername + " - Doltejo",
 		"database": dbName,
 		"commits":  commits,
+		"owner":    profileUsername,
 	})
 }
 
@@ -284,20 +335,8 @@ func (s *Service) handleLogin(c *gin.Context) {
 		return
 	}
 
-	var token string
-	var user interface{}
-	var err error
-
-	// Use appropriate auth service based on configuration
-	if s.useConfigAuth {
-		var configUser *auth.ConfigUser
-		token, configUser, err = s.configAuth.Login(req.Username, req.Password)
-		user = configUser
-	} else {
-		var dbUser *auth.User
-		token, dbUser, err = s.auth.Login(req.Username, req.Password)
-		user = dbUser
-	}
+	// Use database authentication
+	token, user, err := s.auth.Login(req.Username, req.Password)
 
 	if err != nil {
 		if isAPIRequest(c) {
@@ -346,7 +385,7 @@ func (s *Service) handleRegister(c *gin.Context) {
 		if isAPIRequest(c) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		} else {
-			c.HTML(http.StatusBadRequest, "register.html", gin.H{
+			c.HTML(http.StatusBadRequest, "base.html", gin.H{
 				"title": "Register - Doltejo",
 				"error": "Please check your input",
 			})
@@ -359,7 +398,7 @@ func (s *Service) handleRegister(c *gin.Context) {
 		if isAPIRequest(c) {
 			c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
 		} else {
-			c.HTML(http.StatusConflict, "register.html", gin.H{
+			c.HTML(http.StatusConflict, "base.html", gin.H{
 				"title": "Register - Doltejo",
 				"error": "Username or email already exists",
 			})
@@ -388,8 +427,13 @@ func (s *Service) handleListDatabases(c *gin.Context) {
 }
 
 func (s *Service) handleCreateDatabase(c *gin.Context) {
-	userID := c.GetInt("user_id")
-	username := c.GetString("username")
+	username := s.getUsername(c)
+
+	// Only allow creating databases for your own user account
+	if !s.isAuthenticated(c) {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Authentication required"})
+		return
+	}
 
 	var req struct {
 		Name        string `json:"name" binding:"required"`
@@ -402,25 +446,23 @@ func (s *Service) handleCreateDatabase(c *gin.Context) {
 		return
 	}
 
-	// Create Dolt database
-	if err := s.dolt.CreateDatabase(req.Name); err != nil {
+	// Create user-specific database path
+	userDbPath := username + "/" + req.Name
+
+	// Create Dolt database in user directory
+	if err := s.dolt.CreateDatabase(userDbPath); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create database: " + err.Error()})
 		return
 	}
 
-	// Create metadata
-	dbMeta, err := s.db.CreateDatabaseMetadata(req.Name, req.Description, userID, req.IsPublic)
-	if err != nil {
-		// Clean up Dolt database on metadata failure
-		s.dolt.DeleteDatabase(req.Name)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create database metadata"})
-		return
-	}
-
-	// Log activity
-	s.db.LogActivity(dbMeta.ID, userID, "create", "Database created by "+username)
-
-	c.JSON(http.StatusCreated, gin.H{"database": dbMeta})
+	// Return success with database info
+	c.JSON(http.StatusCreated, gin.H{
+		"database": map[string]interface{}{
+			"name":        req.Name,
+			"description": req.Description,
+			"path":        userDbPath,
+		},
+	})
 }
 
 func (s *Service) handleGetDatabase(c *gin.Context) {
@@ -577,6 +619,7 @@ func (s *Service) handleSQLPage(c *gin.Context) {
 		"title":         "SQL Query - " + dbName + " - Doltejo",
 		"database":      dbName,
 		"authenticated": s.isAuthenticated(c),
+		"username":      s.getUsername(c),
 	})
 }
 
@@ -617,8 +660,12 @@ func (s *Service) handleSQLQuery(c *gin.Context) {
 	})
 }
 
-func (s *Service) handleSQLQueryAPI(c *gin.Context) {
-	dbName := c.Param("name")
+func (s *Service) handleExecuteSQL(c *gin.Context) {
+	targetUsername := c.Param("username")
+	dbName := c.Param("database")
+
+	// Construct user-prefixed database path
+	userDbPath := targetUsername + "/" + dbName
 
 	var req struct {
 		Query string `json:"query" binding:"required"`
@@ -629,8 +676,8 @@ func (s *Service) handleSQLQueryAPI(c *gin.Context) {
 		return
 	}
 
-	// Authenticated users get full access
-	result, err := s.executeSQL(dbName, req.Query, true)
+	// Execute SQL query on user's database
+	result, err := s.executeSQL(userDbPath, req.Query, s.isAuthenticated(c))
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
@@ -640,6 +687,54 @@ func (s *Service) handleSQLQueryAPI(c *gin.Context) {
 		"result": result,
 		"query":  req.Query,
 	})
+}
+
+// canAccessDatabase checks if a user can access a specific database
+func (s *Service) canAccessDatabase(targetUsername, dbName, currentUsername string, isAuthenticated bool) bool {
+	// If it's the user's own database, they always have access when authenticated
+	if isAuthenticated && currentUsername == targetUsername {
+		return true
+	}
+
+	// For now, all databases are considered public for simplicity
+	// Later we can add public/private database settings
+	return true
+}
+
+// getUserDatabasesFromFilesystem reads databases from user's filesystem directory
+func (s *Service) getUserDatabasesFromFilesystem(username string, showPrivate bool) ([]map[string]interface{}, error) {
+	// Get user's database directory path
+	userDbDir := "./data/databases/" + username
+
+	// Check if user directory exists
+	if _, err := os.Stat(userDbDir); os.IsNotExist(err) {
+		// User directory doesn't exist - return empty list
+		return []map[string]interface{}{}, nil
+	}
+
+	// Read directory contents
+	entries, err := os.ReadDir(userDbDir)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read user database directory: %w", err)
+	}
+
+	var databases []map[string]interface{}
+	for _, entry := range entries {
+		if entry.IsDir() {
+			// Each subdirectory is a database
+			dbName := entry.Name()
+
+			// For now, treat all databases as public
+			// Later we can add private database detection based on file or metadata
+			databases = append(databases, map[string]interface{}{
+				"name":        dbName,
+				"description": "Dolt database",
+				"path":        username + "/" + dbName,
+			})
+		}
+	}
+
+	return databases, nil
 }
 
 // executeSQL wraps the Dolt service ExecuteSQL method
@@ -668,23 +763,13 @@ func (s *Service) authMiddleware() gin.HandlerFunc {
 			return
 		}
 
-		// Validate token using appropriate auth service
-		if s.useConfigAuth {
-			claims, err := s.configAuth.ValidateToken(token)
-			if err == nil {
-				c.Set("authenticated", true)
-				c.Set("username", claims.Username)
-				c.Set("is_admin", claims.IsAdmin)
-				c.Set("role", claims.Role)
-			}
-		} else {
-			claims, err := s.auth.ValidateToken(token)
-			if err == nil {
-				c.Set("authenticated", true)
-				c.Set("user_id", claims.UserID)
-				c.Set("username", claims.Username)
-				c.Set("is_admin", claims.IsAdmin)
-			}
+		// Validate token using database authentication
+		claims, err := s.auth.ValidateToken(token)
+		if err == nil {
+			c.Set("authenticated", true)
+			c.Set("user_id", claims.UserID)
+			c.Set("username", claims.Username)
+			c.Set("is_admin", claims.IsAdmin)
 		}
 
 		c.Next()
@@ -724,7 +809,7 @@ func (s *Service) requireAdmin() gin.HandlerFunc {
 			if isAPIRequest(c) {
 				c.JSON(http.StatusForbidden, gin.H{"error": "Admin access required"})
 			} else {
-				c.HTML(http.StatusForbidden, "error.html", gin.H{
+				c.HTML(http.StatusForbidden, "base.html", gin.H{
 					"title": "Access Denied",
 					"error": "Admin access required",
 				})

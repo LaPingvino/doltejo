@@ -1,479 +1,396 @@
-{{define "content"}}
-<div class="min-h-screen bg-gray-50">
-    <!-- Navigation Header -->
-    <nav class="bg-white shadow-sm border-b">
-        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-            <div class="flex justify-between h-16">
-                <div class="flex items-center">
-                    <i class="fas fa-database text-2xl text-blue-600 mr-3"></i>
-                    <h1 class="text-xl font-bold text-gray-900">Doltejo</h1>
-                </div>
-                <div class="flex items-center space-x-4">
-                    <span class="text-gray-700">
-                        <i class="fas fa-user mr-1"></i>{{.username}}
-                    </span>
-                    <a href="/logout" class="text-gray-500 hover:text-gray-700">
-                        <i class="fas fa-sign-out-alt mr-1"></i>Logout
-                    </a>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{.title}}</title>
+    <link href="https://cdn.jsdelivr.net/npm/tailwindcss@2.2.19/dist/tailwind.min.css" rel="stylesheet">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <style>
+        .doltejo-gradient {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        }
+        .doltejo-card {
+            background: rgba(255, 255, 255, 0.95);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+        }
+        .sidebar-active {
+            background-color: rgba(102, 126, 234, 0.1);
+            border-right: 3px solid #667eea;
+        }
+    </style>
+</head>
+<body class="bg-gray-50 font-sans">
+    <div class="min-h-screen bg-gray-50">
+        <!-- Navigation Header -->
+        <nav class="bg-white shadow-sm border-b">
+            <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+                <div class="flex justify-between h-16">
+                    <div class="flex items-center">
+                        <i class="fas fa-database text-2xl text-blue-600 mr-3"></i>
+                        <h1 class="text-xl font-bold text-gray-900">Doltejo</h1>
+                    </div>
+                    <div class="flex items-center space-x-4">
+                        <span class="text-gray-700">
+                            <i class="fas fa-user mr-1"></i>{{.username}}
+                        </span>
+                        <a href="/logout" class="text-gray-500 hover:text-gray-700">
+                            <i class="fas fa-sign-out-alt mr-1"></i>Logout
+                        </a>
+                    </div>
                 </div>
             </div>
-        </div>
-    </nav>
+        </nav>
 
-    <!-- Main Content -->
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        <!-- Welcome Section -->
-        <div class="mb-8">
-            <div class="doltejo-card rounded-lg p-6">
-                <div class="flex items-center justify-between">
-                    <div>
-                        <h2 class="text-2xl font-bold text-gray-900 mb-2">
-                            Welcome back, {{.username}}!
-                        </h2>
-                        <p class="text-gray-600">
-                            Manage your databases and collaborate with your
-                            team.
-                        </p>
-                    </div>
-                    <div>
-                        <button
-                            onclick="showCreateDatabaseModal()"
-                            class="bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2 px-4 rounded-lg transition duration-300"
-                        >
-                            <i class="fas fa-plus mr-2"></i>New Database
-                        </button>
-                    </div>
-                </div>
-            </div>
-        </div>
-
-        <!-- Quick Stats -->
-        <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
-            <div class="doltejo-card rounded-lg p-6">
-                <div class="flex items-center">
-                    <div
-                        class="p-3 rounded-full bg-blue-100 text-blue-600 mr-4"
-                    >
-                        <i class="fas fa-database text-xl"></i>
-                    </div>
-                    <div>
-                        <p class="text-sm font-medium text-gray-600">
-                            Total Databases
-                        </p>
-                        <p class="text-2xl font-bold text-gray-900">
-                            {{len .databases}}
-                        </p>
-                    </div>
-                </div>
-            </div>
-            <div class="doltejo-card rounded-lg p-6">
-                <div class="flex items-center">
-                    <div
-                        class="p-3 rounded-full bg-green-100 text-green-600 mr-4"
-                    >
-                        <i class="fas fa-code-branch text-xl"></i>
-                    </div>
-                    <div>
-                        <p class="text-sm font-medium text-gray-600">
-                            Active Projects
-                        </p>
-                        <p class="text-2xl font-bold text-gray-900">
-                            {{$active := 0}} {{range .databases}} {{if eq
-                            .OwnerID $.user_id}} {{$active = 1}} {{end}} {{end}}
-                            {{$active}}
-                        </p>
-                    </div>
-                </div>
-            </div>
-            <div class="doltejo-card rounded-lg p-6">
-                <div class="flex items-center">
-                    <div
-                        class="p-3 rounded-full bg-purple-100 text-purple-600 mr-4"
-                    >
-                        <i class="fas fa-users text-xl"></i>
-                    </div>
-                    <div>
-                        <p class="text-sm font-medium text-gray-600">
-                            Collaborations
-                        </p>
-                        <p class="text-2xl font-bold text-gray-900">
-                            {{$collab := 0}} {{range .databases}} {{if ne
-                            .OwnerID $.user_id}} {{$collab = 1}} {{end}} {{end}}
-                            {{$collab}}
-                        </p>
-                    </div>
-                </div>
-            </div>
-        </div>
-
-        <!-- Databases Section -->
-        <div class="doltejo-card rounded-lg p-6">
-            <div class="flex items-center justify-between mb-6">
-                <h3 class="text-lg font-semibold text-gray-900">
-                    <i class="fas fa-database mr-2"></i>Your Databases
-                </h3>
-                <div class="flex items-center space-x-2">
-                    <input
-                        type="text"
-                        id="search-databases"
-                        placeholder="Search databases..."
-                        class="px-3 py-1 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-                    />
-                </div>
-            </div>
-
-            {{if .databases}}
-            <div class="grid gap-4" id="databases-grid">
-                {{range .databases}}
-                <div
-                    class="database-item border border-gray-200 rounded-lg p-4 hover:shadow-md transition duration-300"
-                >
-                    <div class="flex items-start justify-between">
-                        <div class="flex-1">
-                            <div class="flex items-center mb-2">
-                                <h4 class="text-lg font-medium text-gray-900">
-                                    <a
-                                        href="/databases/{{.Name}}"
-                                        class="hover:text-blue-600 transition duration-300"
-                                    >
-                                        {{.Name}}
-                                    </a>
-                                </h4>
-                                {{if .IsPublic}}
-                                <span
-                                    class="ml-2 inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-green-100 text-green-800"
-                                >
-                                    <i class="fas fa-globe-americas mr-1"></i
-                                    >Public
-                                </span>
-                                {{else}}
-                                <span
-                                    class="ml-2 inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-gray-100 text-gray-800"
-                                >
-                                    <i class="fas fa-lock mr-1"></i>Private
-                                </span>
-                                {{end}}
-                            </div>
-
-                            {{if .Description}}
-                            <p class="text-gray-600 text-sm mb-3">
-                                {{.Description}}
+        <!-- Main Content -->
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+            <!-- Welcome Section -->
+            <div class="mb-8">
+                <div class="doltejo-card rounded-lg p-6">
+                    <div class="flex items-center justify-between">
+                        <div>
+                            <h2 class="text-2xl font-bold text-gray-900 mb-2">
+                                Welcome back, {{.username}}!
+                            </h2>
+                            <p class="text-gray-600">
+                                Manage your databases and collaborate with your team.
                             </p>
-                            {{else}}
-                            <p class="text-gray-400 text-sm italic mb-3">
-                                No description
-                            </p>
-                            {{end}}
-
-                            <div
-                                class="flex items-center text-sm text-gray-500 space-x-4"
-                            >
-                                <span>
-                                    <i class="fas fa-user mr-1"></i
-                                    >{{.OwnerName}}
-                                </span>
-                                <span>
-                                    <i class="fas fa-clock mr-1"></i
-                                    >{{.UpdatedAt}}
-                                </span>
-                            </div>
                         </div>
-
-                        <div class="flex items-center space-x-2 ml-4">
-                            <a
-                                href="/databases/{{.Name}}"
-                                class="text-blue-600 hover:text-blue-700"
-                            >
-                                <i class="fas fa-eye" title="View Database"></i>
-                            </a>
-                            {{if eq .OwnerID $.user_id}}
-                            <button
-                                onclick="deleteDatabaseConfirm('{{.Name}}')"
-                                class="text-red-600 hover:text-red-700"
-                            >
-                                <i
-                                    class="fas fa-trash"
-                                    title="Delete Database"
-                                ></i>
+                        <div class="text-right">
+                            <button class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg font-medium">
+                                <i class="fas fa-plus mr-2"></i>
+                                New Database
                             </button>
-                            {{end}}
                         </div>
                     </div>
                 </div>
-                {{end}}
-            </div>
-            {{else}}
-            <div class="text-center py-12">
-                <i class="fas fa-database text-4xl text-gray-400 mb-4"></i>
-                <h3 class="text-lg font-medium text-gray-900 mb-2">
-                    No databases yet
-                </h3>
-                <p class="text-gray-600 mb-6">
-                    Create your first database to start collaborating on data.
-                </p>
-                <button
-                    onclick="showCreateDatabaseModal()"
-                    class="bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2 px-4 rounded-lg transition duration-300"
-                >
-                    <i class="fas fa-plus mr-2"></i>Create Your First Database
-                </button>
-            </div>
-            {{end}}
-        </div>
-    </div>
-</div>
-
-<!-- Create Database Modal -->
-<div
-    id="create-database-modal"
-    class="fixed inset-0 bg-black bg-opacity-50 hidden items-center justify-center z-50"
->
-    <div class="bg-white rounded-lg shadow-xl max-w-md w-full mx-4">
-        <div class="p-6">
-            <div class="flex items-center justify-between mb-4">
-                <h3 class="text-lg font-semibold text-gray-900">
-                    <i class="fas fa-plus mr-2"></i>Create New Database
-                </h3>
-                <button
-                    onclick="hideCreateDatabaseModal()"
-                    class="text-gray-400 hover:text-gray-600"
-                >
-                    <i class="fas fa-times"></i>
-                </button>
             </div>
 
-            <form id="create-database-form">
-                <div class="space-y-4">
-                    <div>
-                        <label
-                            for="db-name"
-                            class="block text-sm font-medium text-gray-700 mb-2"
-                        >
-                            Database Name *
-                        </label>
+            <!-- Quick Stats -->
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
+                <!-- Databases Count -->
+                <div class="doltejo-card rounded-lg p-6">
+                    <div class="flex items-center">
+                        <div class="p-3 rounded-full bg-blue-100 mr-4">
+                            <i class="fas fa-database text-blue-600 text-xl"></i>
+                        </div>
+                        <div>
+                            <p class="text-sm font-medium text-gray-600">
+                                Total Databases
+                            </p>
+                            <p class="text-2xl font-bold text-gray-900">
+                                {{len .databases}}
+                            </p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Active Projects -->
+                <div class="doltejo-card rounded-lg p-6">
+                    <div class="flex items-center">
+                        <div class="p-3 rounded-full bg-green-100 mr-4">
+                            <i class="fas fa-project-diagram text-green-600 text-xl"></i>
+                        </div>
+                        <div>
+                            <p class="text-sm font-medium text-gray-600">
+                                Active Projects
+                            </p>
+                            <p class="text-2xl font-bold text-gray-900">
+                                {{len .databases}}
+                            </p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Recent Activity -->
+                <div class="doltejo-card rounded-lg p-6">
+                    <div class="flex items-center">
+                        <div class="p-3 rounded-full bg-purple-100 mr-4">
+                            <i class="fas fa-clock text-purple-600 text-xl"></i>
+                        </div>
+                        <div>
+                            <p class="text-sm font-medium text-gray-600">
+                                Recent Activity
+                            </p>
+                            <p class="text-2xl font-bold text-gray-900">
+                                Today
+                            </p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Databases Section -->
+            <div class="doltejo-card rounded-lg">
+                <div class="px-6 py-4 border-b border-gray-200 flex items-center justify-between">
+                    <h3 class="text-lg font-medium text-gray-900">
+                        <i class="fas fa-database mr-2"></i>Your Databases
+                    </h3>
+                    <div class="flex items-center space-x-4">
                         <input
                             type="text"
-                            id="db-name"
-                            name="name"
-                            required
-                            pattern="[a-zA-Z0-9_-]+"
-                            class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-                            placeholder="my-database"
-                        />
-                        <p class="text-xs text-gray-500 mt-1">
-                            Letters, numbers, underscore, and dash only
-                        </p>
-                    </div>
-
-                    <div>
-                        <label
-                            for="db-description"
-                            class="block text-sm font-medium text-gray-700 mb-2"
+                            placeholder="Search databases..."
+                            class="border border-gray-300 rounded-md px-3 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                            id="search-input"
                         >
-                            Description
-                        </label>
-                        <textarea
-                            id="db-description"
-                            name="description"
-                            rows="3"
-                            class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-                            placeholder="Brief description of your database..."
-                        ></textarea>
-                    </div>
-
-                    <div>
-                        <label class="flex items-center">
-                            <input
-                                type="checkbox"
-                                id="db-public"
-                                name="is_public"
-                                class="rounded border-gray-300 text-blue-600 focus:ring-blue-500"
-                            />
-                            <span class="ml-2 text-sm text-gray-700"
-                                >Make this database public</span
-                            >
-                        </label>
-                        <p class="text-xs text-gray-500 mt-1">
-                            Public databases can be viewed by anyone
-                        </p>
                     </div>
                 </div>
 
-                <div class="flex justify-end space-x-3 mt-6">
-                    <button
-                        type="button"
-                        onclick="hideCreateDatabaseModal()"
-                        class="px-4 py-2 text-sm font-medium text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-md transition duration-300"
-                    >
-                        Cancel
-                    </button>
-                    <button
-                        type="submit"
-                        id="create-db-btn"
-                        class="px-4 py-2 text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 rounded-md transition duration-300"
-                    >
-                        <i class="fas fa-plus mr-1"></i>Create Database
-                    </button>
+                <div class="p-6">
+                    {{if .databases}}
+                        <div class="grid gap-4" id="database-list">
+                            {{range .databases}}
+                            <div class="database-item border border-gray-200 rounded-lg p-4 hover:shadow-md transition-shadow">
+                                <div class="flex items-center justify-between">
+                                    <div class="flex-1">
+                                        <h4 class="font-medium text-gray-900 mb-1">
+                                            <a href="/users/{{$.username}}/{{.name}}" class="text-blue-600 hover:text-blue-700">
+                                                <i class="fas fa-database mr-2"></i>{{.name}}
+                                            </a>
+                                        </h4>
+                                        <p class="text-sm text-gray-500 mb-2">{{.description}}</p>
+
+                                        <div class="flex items-center space-x-4 text-xs text-gray-400">
+                                            {{if .branch}}
+                                            <span></span>
+                                                <i class="fas fa-code-branch mr-1"></i>{{.branch}}
+                                            </span>
+                                            {{end}}
+                                            {{if .last_commit}}
+                                            <span>
+                                                <i class="fas fa-history mr-1"></i>{{.last_commit}}
+                                            </span>
+                                            {{end}}
+                                        </div>
+                                    </div>
+
+                                    <div class="flex items-center space-x-2">
+                                        <a href="/users/{{$.username}}/{{.name}}/sql" class="text-blue-600 hover:text-blue-700 p-2">
+                                            <i class="fas fa-terminal"></i>
+                                        </a>
+                                        <button class="text-gray-400 hover:text-red-600 p-2" onclick="deleteDatabaseConfirm('{{.name}}')">
+                                            <i class="fas fa-trash"></i>
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                            {{end}}
+                        </div>
+                    {{else}}
+                        <div class="text-center py-12">
+                            <i class="fas fa-database text-gray-400 text-6xl mb-4"></i>
+                            <h3 class="text-lg font-medium text-gray-900 mb-2">No databases yet</h3>
+                            <p class="text-gray-500 mb-4">Create your first database to get started with Doltejo.</p>
+                            <button class="bg-blue-600 hover:bg-blue-700 text-white font-medium py-2 px-4 rounded-lg">
+                                <i class="fas fa-plus mr-2"></i>Create Database
+                            </button>
+                        </div>
+                    {{end}}
                 </div>
-            </form>
+            </div>
         </div>
     </div>
-</div>
 
-<script>
-    document.addEventListener("DOMContentLoaded", function () {
+    <!-- Create Database Modal -->
+    <div id="createDatabaseModal" class="fixed inset-0 bg-gray-600 bg-opacity-50 overflow-y-auto h-full w-full hidden">
+        <div class="relative top-20 mx-auto p-5 border w-96 shadow-lg rounded-md bg-white">
+            <div class="mt-3 text-center">
+                <h3 class="text-lg font-medium text-gray-900 mb-4">
+                    <i class="fas fa-database mr-2"></i>Create New Database
+                </h3>
+                <button class="absolute top-3 right-3 text-gray-400 hover:text-gray-600" onclick="hideCreateDatabaseModal()">
+                    <i class="fas fa-times"></i>
+                </button>
+
+                <form id="createDatabaseForm" class="space-y-4 text-left">
+                    <div class="space-y-4">
+                        <div>
+                            <label for="dbName" class="block text-sm font-medium text-gray-700 mb-1">
+                                Database Name
+                            </label>
+                            <input type="text" id="dbName" name="name" required
+                                   class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                   placeholder="my-database">
+                            <p class="text-xs text-gray-500 mt-1">Only letters, numbers, and hyphens allowed</p>
+                        </div>
+
+                        <div>
+                            <label for="dbDescription" class="block text-sm font-medium text-gray-700 mb-1">
+                                Description
+                            </label>
+                            <textarea id="dbDescription" name="description" rows="3"
+                                      class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                      placeholder="Brief description of your database"></textarea>
+                        </div>
+
+                        <div>
+                            <label class="flex items-center">
+                                <input type="checkbox" id="isPublic" name="is_public"
+                                       class="h-4 w-4 text-blue-600 focus:ring-blue-500 border-gray-300 rounded">
+                                <span class="ml-2 text-sm text-gray-700">Make this database public</span>
+                            </label>
+                            <p class="text-xs text-gray-500 mt-1">Public databases can be viewed by anyone</p>
+                        </div>
+                    </div>
+
+                    <div class="flex justify-end space-x-3 mt-6">
+                        <button type="button" onclick="hideCreateDatabaseModal()"
+                                class="px-4 py-2 bg-gray-300 text-gray-700 rounded-md hover:bg-gray-400">
+                            Cancel
+                        </button>
+                        <button type="submit" id="createBtn"
+                                class="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700">
+                            <i class="fas fa-plus mr-1"></i>Create Database
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://unpkg.com/alpinejs@3.x.x/dist/cdn.min.js" defer></script>
+    <script>
         // Search functionality
-        const searchInput = document.getElementById("search-databases");
-        const databaseItems = document.querySelectorAll(".database-item");
+        const searchInput = document.getElementById('search-input');
+        const databaseItems = document.querySelectorAll('.database-item');
 
-        if (searchInput) {
-            searchInput.addEventListener("input", function () {
-                const searchTerm = this.value.toLowerCase();
+        searchInput.addEventListener('input', function() {
+            const searchTerm = this.value.toLowerCase();
 
-                databaseItems.forEach((item) => {
-                    const title = item
-                        .querySelector("h4")
-                        .textContent.toLowerCase();
-                    const description = item
-                        .querySelector("p")
-                        .textContent.toLowerCase();
-                    const owner = item
-                        .querySelector(".fas.fa-user")
-                        .parentElement.textContent.toLowerCase();
+            databaseItems.forEach(item => {
+                const title = item.querySelector('h4 a').textContent.toLowerCase();
+                const description = item.querySelector('p').textContent.toLowerCase();
+                const owner = item.textContent.toLowerCase();
 
-                    if (
-                        title.includes(searchTerm) ||
-                        description.includes(searchTerm) ||
-                        owner.includes(searchTerm)
-                    ) {
-                        item.style.display = "block";
-                    } else {
-                        item.style.display = "none";
-                    }
-                });
+                if (title.includes(searchTerm) || description.includes(searchTerm) || owner.includes(searchTerm)) {
+                    item.style.display = '';
+                } else {
+                    item.style.display = 'none';
+                }
             });
+        });
+
+        // Modal functions
+        function showCreateDatabaseModal() {
+            document.getElementById('createDatabaseModal').classList.remove('hidden');
+            document.getElementById('dbName').focus();
         }
-    });
 
-    // Modal functions
-    function showCreateDatabaseModal() {
-        document
-            .getElementById("create-database-modal")
-            .classList.remove("hidden");
-        document.getElementById("create-database-modal").classList.add("flex");
-        document.getElementById("db-name").focus();
-    }
+        function hideCreateDatabaseModal() {
+            document.getElementById('createDatabaseModal').classList.add('hidden');
+            document.getElementById('createDatabaseForm').reset();
+        }
 
-    function hideCreateDatabaseModal() {
-        document
-            .getElementById("create-database-modal")
-            .classList.add("hidden");
-        document
-            .getElementById("create-database-modal")
-            .classList.remove("flex");
-        document.getElementById("create-database-form").reset();
-    }
-
-    // Create database form handling
-    document
-        .getElementById("create-database-form")
-        .addEventListener("submit", async function (e) {
+        // Create database form submission
+        document.getElementById('createDatabaseForm').addEventListener('submit', async function(e) {
             e.preventDefault();
 
             const formData = new FormData(this);
             const data = {
-                name: formData.get("name"),
-                description: formData.get("description") || "",
-                is_public: formData.get("is_public") === "on",
+                name: formData.get('name'),
+                description: formData.get('description'),
+                is_public: formData.get('is_public') === 'on'
             };
 
-            const createBtn = document.getElementById("create-db-btn");
+            const createBtn = document.getElementById('createBtn');
             const originalText = createBtn.innerHTML;
-            createBtn.disabled = true;
-            createBtn.innerHTML =
-                '<i class="fas fa-spinner fa-spin mr-1"></i>Creating...';
 
             try {
-                const response = await apiCall("/api/databases", {
-                    method: "POST",
-                    body: JSON.stringify(data),
+                createBtn.disabled = true;
+                createBtn.innerHTML = '<i class="fas fa-spinner fa-spin mr-1"></i>Creating...';
+
+                const response = await fetch('/api/databases', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify(data)
                 });
 
-                showNotification("Database created successfully!", "success");
-                hideCreateDatabaseModal();
-
-                // Reload the page to show the new database
-                setTimeout(() => {
-                    window.location.reload();
-                }, 1500);
+                if (response.ok) {
+                    location.reload();
+                } else {
+                    const error = await response.json();
+                    showNotification(error.error || 'Failed to create database', 'error');
+                }
             } catch (error) {
-                showNotification(
-                    "Failed to create database: " + error.message,
-                    "error",
-                );
+                showNotification('Network error: ' + error.message, 'error');
             } finally {
                 createBtn.disabled = false;
                 createBtn.innerHTML = originalText;
             }
         });
 
-    // Delete database confirmation
-    function deleteDatabaseConfirm(dbName) {
-        if (
-            confirm(
-                `Are you sure you want to delete the database "${dbName}"? This action cannot be undone.`,
-            )
-        ) {
-            deleteDatabase(dbName);
-        }
-    }
-
-    async function deleteDatabase(dbName) {
-        try {
-            await apiCall(`/api/databases/${dbName}`, {
-                method: "DELETE",
-            });
-
-            showNotification("Database deleted successfully!", "success");
-
-            // Remove the database item from the UI
-            const databaseItems = document.querySelectorAll(".database-item");
-            databaseItems.forEach((item) => {
-                const title = item.querySelector("h4 a");
-                if (title && title.textContent.trim() === dbName) {
-                    item.remove();
-                }
-            });
-
-            // Check if no databases left
-            const remainingItems = document.querySelectorAll(".database-item");
-            if (remainingItems.length === 0) {
-                setTimeout(() => {
-                    window.location.reload();
-                }, 1500);
+        function deleteDatabaseConfirm(name) {
+            if (confirm(`Are you sure you want to delete the database "${name}"? This action cannot be undone.`)) {
+                deleteDatabase(name);
             }
-        } catch (error) {
-            showNotification(
-                "Failed to delete database: " + error.message,
-                "error",
-            );
         }
-    }
 
-    // Close modal when clicking outside
-    document
-        .getElementById("create-database-modal")
-        .addEventListener("click", function (e) {
-            if (e.target === this) {
+        async function deleteDatabase(name) {
+            try {
+                const response = await fetch(`/api/users/{{.username}}/${name}`, {
+                    method: 'DELETE'
+                });
+
+                if (response.ok) {
+                    // Remove the database item from the DOM
+                    const databaseItems = document.querySelectorAll('.database-item');
+                    databaseItems.forEach(item => {
+                        const title = item.querySelector('h4 a').textContent.trim();
+                        if (title === name) {
+                            item.remove();
+                        }
+                    });
+
+                    // Check if we need to show the empty state
+                    const remainingItems = document.querySelectorAll('.database-item');
+                    if (remainingItems.length === 0) {
+                        location.reload();
+                    }
+
+                    showNotification(`Database "${name}" deleted successfully`, 'success');
+                } else {
+                    const error = await response.json();
+                    showNotification(error.error || 'Failed to delete database', 'error');
+                }
+            } catch (error) {
+                showNotification('Network error: ' + error.message, 'error');
+            }
+        }
+
+        // Simple notification system
+        function showNotification(message, type = 'info') {
+            const notification = document.createElement('div');
+            notification.className = `fixed top-4 right-4 p-4 rounded-lg shadow-lg z-50 ${
+                type === 'error' ? 'bg-red-500' :
+                type === 'success' ? 'bg-green-500' :
+                'bg-blue-500'
+            } text-white`;
+            notification.textContent = message;
+
+            document.body.appendChild(notification);
+
+            setTimeout(() => {
+                notification.remove();
+            }, 5000);
+        }
+
+        // Keyboard shortcuts
+        document.addEventListener('keydown', function(e) {
+            if (e.key === 'Escape') {
                 hideCreateDatabaseModal();
+            } else if (e.ctrlKey && e.key === 'n') {
+                e.preventDefault();
+                showCreateDatabaseModal();
             }
         });
 
-    // Close modal with Escape key
-    document.addEventListener("keydown", function (e) {
-        if (e.key === "Escape") {
-            hideCreateDatabaseModal();
-        }
-    });
-</script>
-{{end}}
+        // Add click handlers for New Database buttons
+        document.querySelectorAll('button').forEach(button => {
+            if (button.textContent.includes('New Database') || button.textContent.includes('Create Database')) {
+                button.addEventListener('click', showCreateDatabaseModal);
+            }
+        });
+    </script>
+</body>
+</html>
