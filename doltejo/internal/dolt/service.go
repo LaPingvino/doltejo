@@ -59,14 +59,11 @@ type ColumnDetail struct {
 
 // TableInfo represents a database table
 type TableInfo struct {
-	Name           string         `json:"name"`
-	Schema         string         `json:"schema"`
-	ColumnSummary  string         `json:"column_summary"`
-	FullColumnList string         `json:"full_column_list"`
-	HasMoreColumns bool           `json:"has_more_columns"`
-	ColumnDetails  []ColumnDetail `json:"column_details"`
-	RowCount       int            `json:"row_count"`
-	LastModified   string         `json:"last_modified"`
+	Name         string   `json:"name"`
+	Schema       string   `json:"schema"`
+	ColumnNames  []string `json:"column_names"`
+	RowCount     int      `json:"row_count"`
+	LastModified string   `json:"last_modified"`
 }
 
 // CommitInfo represents a database commit
@@ -282,12 +279,7 @@ func (s *Service) GetTables(dbName string) ([]TableInfo, error) {
 		// Get schema info
 		if schema, err := s.getTableSchema(dbPath, tableName); err == nil {
 			tableInfo.Schema = schema
-			columns := s.extractColumns(schema)
-			tableInfo.ColumnSummary, tableInfo.FullColumnList, tableInfo.HasMoreColumns = s.formatColumnSummaryWithExpansion(columns, 120)
-
-			// Skip column details for now to improve performance
-			// TODO: Make this opt-in via AJAX request
-			tableInfo.ColumnDetails = []ColumnDetail{}
+			tableInfo.ColumnNames = s.extractColumns(schema)
 		}
 
 		tables = append(tables, tableInfo)
@@ -369,10 +361,10 @@ func (s *Service) GetTablesAtCommit(dbName string, commitHash string) ([]TableIn
 		}
 
 		tableInfo := TableInfo{
-			Name:          tableName,
-			RowCount:      rowCount,
-			Schema:        fmt.Sprintf("%s @ %s", tableName, commitHash[:8]),
-			ColumnSummary: fmt.Sprintf("Historical view @ %s", commitHash[:8]),
+			Name:        tableName,
+			RowCount:    rowCount,
+			Schema:      fmt.Sprintf("%s @ %s", tableName, commitHash[:8]),
+			ColumnNames: []string{}, // Will be populated below if available
 		}
 
 		// Try to get schema info for column summary (may not work for all historical commits)
@@ -395,7 +387,7 @@ func (s *Service) GetTablesAtCommit(dbName string, commitHash string) ([]TableIn
 					}
 				}
 				if len(columns) > 0 {
-					tableInfo.ColumnSummary, tableInfo.FullColumnList, tableInfo.HasMoreColumns = s.formatColumnSummaryWithExpansion(columns, 120)
+					tableInfo.ColumnNames = columns
 				}
 			}
 		}
@@ -549,6 +541,42 @@ func (s *Service) CommitChanges(dbName, message, author, email string) error {
 	}
 
 	return nil
+}
+
+// GetCommitCount returns the total number of commits in a database
+func (s *Service) GetCommitCount(dbName string) (int, error) {
+	dbPath := filepath.Join(s.dataPath, dbName)
+
+	if !s.isDoltDatabase(dbPath) {
+		return 0, fmt.Errorf("database '%s' not found or invalid", dbName)
+	}
+
+	// Use dolt_log system table to count commits efficiently
+	query := "SELECT COUNT(*) FROM dolt_log"
+	cmd := exec.Command("dolt", "sql", "-q", query, "-r", "csv")
+	cmd.Dir = dbPath
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		return 0, fmt.Errorf("failed to count commits: %s", output)
+	}
+
+	// Parse CSV output
+	reader := csv.NewReader(strings.NewReader(string(output)))
+	records, err := reader.ReadAll()
+	if err != nil {
+		return 0, fmt.Errorf("failed to parse count output: %v", err)
+	}
+
+	if len(records) < 2 || len(records[1]) < 1 {
+		return 0, nil
+	}
+
+	count, err := strconv.Atoi(records[1][0])
+	if err != nil {
+		return 0, fmt.Errorf("failed to parse commit count: %v", err)
+	}
+
+	return count, nil
 }
 
 // GetCommitHistory returns commit history for a database
@@ -1430,54 +1458,6 @@ func (s *Service) getTableSchema(dbPath, tableName string) (string, error) {
 	return strings.TrimSpace(string(output)), nil
 }
 
-// extractColumnSummary parses a CREATE TABLE schema and returns a formatted column summary
-func (s *Service) extractColumnSummary(schema string, maxChars int) string {
-	if schema == "" {
-		return "No schema available"
-	}
-
-	// Extract column definitions from CREATE TABLE statement
-	lines := strings.Split(schema, "\n")
-	var columns []string
-
-	inColumnSection := false
-	for _, line := range lines {
-		trimmed := strings.TrimSpace(line)
-
-		if strings.Contains(strings.ToUpper(trimmed), "CREATE TABLE") {
-			inColumnSection = true
-			continue
-		}
-
-		if inColumnSection && trimmed == ")" {
-			break
-		}
-
-		if inColumnSection && trimmed != "(" && trimmed != "" && !strings.HasPrefix(trimmed, "--") {
-			// Extract column name (first word before space or comma)
-			parts := strings.Fields(trimmed)
-			if len(parts) > 0 {
-				colName := strings.TrimSuffix(strings.TrimPrefix(parts[0], "`"), "`")
-				colName = strings.TrimSuffix(colName, ",")
-				if colName != "" && !strings.HasPrefix(strings.ToUpper(colName), "PRIMARY") &&
-					!strings.HasPrefix(strings.ToUpper(colName), "UNIQUE") &&
-					!strings.HasPrefix(strings.ToUpper(colName), "INDEX") &&
-					!strings.HasPrefix(strings.ToUpper(colName), "KEY") {
-					columns = append(columns, colName)
-				}
-			}
-		}
-	}
-
-	if len(columns) == 0 {
-		return "No columns found"
-	}
-
-	extractedColumns := s.extractColumns(schema)
-	summary, _, _ := s.formatColumnSummaryWithExpansion(extractedColumns, maxChars)
-	return summary
-}
-
 // extractColumns extracts column names from a CREATE TABLE schema
 func (s *Service) extractColumns(schema string) []string {
 	if schema == "" {
@@ -1598,54 +1578,6 @@ func (s *Service) getTopValues(dbPath, tableName, columnName string) ([]string, 
 	}
 
 	return values, nil
-}
-
-// formatColumnSummaryWithExpansion formats column list with expansion support
-func (s *Service) formatColumnSummaryWithExpansion(columns []string, maxChars int) (summary, fullList string, hasMore bool) {
-	if len(columns) == 0 {
-		return "No columns found", "", false
-	}
-
-	// Create full list
-	fullList = fmt.Sprintf("%d columns: %s", len(columns), strings.Join(columns, ", "))
-
-	// Create summary with truncation
-	prefix := fmt.Sprintf("%d columns: ", len(columns))
-	result := prefix
-	hasMore = false
-
-	for i, col := range columns {
-		nextPart := col
-		if i > 0 {
-			nextPart = ", " + col
-		}
-
-		testWithCurrent := result + nextPart
-
-		// If this would exceed the limit and we have more columns
-		if len(testWithCurrent) > maxChars-3 && i < len(columns)-1 {
-			hasMore = true
-			break
-		}
-
-		// If adding this column would exceed limit
-		if len(testWithCurrent) > maxChars {
-			if i > 0 {
-				hasMore = true
-			}
-			break
-		}
-
-		// Add this column
-		result += nextPart
-
-		// If this was the last column, we're done
-		if i == len(columns)-1 {
-			break
-		}
-	}
-
-	return result, fullList, hasMore
 }
 
 // truncateCommitMessage truncates commit message to specified length with ellipsis

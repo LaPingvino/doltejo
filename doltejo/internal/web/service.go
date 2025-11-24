@@ -58,6 +58,7 @@ func (s *Service) SetupRoutes(router *gin.Engine) {
 		public.GET("/users/:username/:database/branches", s.handleDatabaseBranchesPage)
 		public.GET("/users/:username/:database/status", s.handleDatabaseStatusPage)
 		public.GET("/users/:username/:database/sql", s.handleSQLPage)
+		// public.GET("/api/column/:username/:database/:table/:column", s.handleGetColumnDetails) // TODO: implement
 		public.POST("/users/:username/:database/sql", s.handleSQLQuery)
 		public.GET("/login", s.handleLoginPage)
 		public.POST("/login", s.handleLogin)
@@ -259,7 +260,8 @@ func (s *Service) handleDatabasePage(c *gin.Context) {
 // getNavigationData returns common data needed for database navigation
 func (s *Service) getNavigationData(userDbPath string) (gin.H, error) {
 	tables, _ := s.dolt.GetTables(userDbPath)
-	commits, _ := s.dolt.GetCommitHistory(userDbPath, 50)
+	// Get commit count instead of full history for performance
+	commitCount, _ := s.dolt.GetCommitCount(userDbPath)
 	branches, _ := s.dolt.GetBranches(userDbPath)
 	status, _ := s.dolt.GetDoltStatus(userDbPath)
 
@@ -272,13 +274,21 @@ func (s *Service) getNavigationData(userDbPath string) (gin.H, error) {
 		}
 	}
 
+	// Check if there are changes
+	hasChanges := false
+	if statusValue, exists := status["has_changes"]; exists {
+		if changesVal, ok := statusValue.(bool); ok {
+			hasChanges = changesVal
+		}
+	}
+
 	return gin.H{
 		"tables":         tables,
-		"commits":        commits,
+		"commit_count":   commitCount,
 		"branches":       branches,
 		"status":         status,
 		"current_branch": currentBranch,
-		"has_changes":    status["has_changes"],
+		"has_changes":    hasChanges,
 	}, nil
 }
 
@@ -359,13 +369,11 @@ func (s *Service) handleCommitsPage(c *gin.Context) {
 		return
 	}
 
-	// Construct user-prefixed database path
+	// Get database path and navigation data
 	userDbPath := profileUsername + "/" + dbName
-
-	// Check for commit parameter for historical context
 	commitHash := c.Query("commit")
 
-	// Get navigation data
+	// Get navigation data (without commits - we'll load them separately)
 	navData, err := s.getNavigationData(userDbPath)
 	if err != nil {
 		c.HTML(http.StatusInternalServerError, "base.html", gin.H{
@@ -374,6 +382,13 @@ func (s *Service) handleCommitsPage(c *gin.Context) {
 		})
 		return
 	}
+
+	// Load commits specifically for the commits page
+	commits, err := s.dolt.GetCommitHistory(userDbPath, 50)
+	if err != nil {
+		commits = []dolt.CommitInfo{} // Empty on error
+	}
+	navData["commits"] = commits
 
 	// Generate clone information
 	isPublic := true

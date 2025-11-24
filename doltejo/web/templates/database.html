@@ -103,7 +103,7 @@
                                 tables
                             </div>
                             <div>
-                                <i class="fas fa-code-branch mr-1"></i>{{if .commits}}{{len .commits}}{{else}}0{{end}} commits
+                                <i class="fas fa-code-branch mr-1"></i>{{if .commit_count}}{{.commit_count}}{{else}}0{{end}} commits
                             </div>
                             <div>
                                 <i class="fas fa-code-branch mr-1"></i
@@ -142,7 +142,7 @@
                                 class="py-4 px-1 font-medium text-sm {{if eq .active_tab "commits"}}tab-active{{else}}text-gray-500 hover:text-gray-700{{end}}"
                             >
                                 <i class="fas fa-code-branch mr-1"></i>History
-                                {{if .commits}}({{len .commits}}){{else}}(0){{end}}
+                                {{if .commit_count}}({{.commit_count}}){{else}}(0){{end}}
                             </a>
                             <a
                                 href="/users/{{.database.owner}}/{{.database.name}}/branches{{if .database.commit}}?commit={{.database.commit}}{{end}}"
@@ -202,32 +202,39 @@
                                     </p>
                                 </div>
                                 <div class="flex items-center space-x-2">
-                                    <div class="flex flex-col space-y-1">
-                                        <div class="flex items-center space-x-2">
+                                    <div class="flex flex-col space-y-2">
+                                        <div class="flex items-center space-x-1">
+                                            <span class="text-xs text-gray-500 mr-2">{{len .ColumnNames}} columns:</span>
+                                            <div class="flex flex-wrap gap-1" id="columns-{{.Name}}">
+                                                {{range $i, $col := .ColumnNames}}
+                                                <button
+                                                    onclick="loadColumnDetails('{{$.Name}}', '{{$col}}')"
+                                                    class="inline-flex items-center px-2 py-1 text-xs font-medium rounded-full bg-blue-100 text-blue-700 hover:bg-blue-200 transition-colors duration-200"
+                                                    title="Click to see {{$col}} details"
+                                                >
+                                                    {{$col}}
+                                                </button>
+                                                {{end}}
+                                            </div>
                                             <button
                                                 onclick="showSchemaDetails('{{.Name}}', '{{.Schema}}')"
-                                                class="inline-flex items-center px-2 py-1 text-xs font-medium rounded-md bg-gray-100 text-gray-700 hover:bg-blue-100 hover:text-blue-700 transition-colors duration-200"
-                                                title="Click to view full schema"
+                                                class="inline-flex items-center px-2 py-1 text-xs font-medium rounded-md bg-gray-100 text-gray-600 hover:bg-gray-200 transition-colors duration-200 ml-2"
+                                                title="View full table schema"
                                             >
-                                                <i class="fas fa-columns mr-1"></i>
-                                                <span id="column-summary-short-{{.Name}}">
-                                                    {{if .ColumnSummary}}{{.ColumnSummary}}{{else}}View schema{{end}}
-                                                </span>
-                                                <span id="column-summary-full-{{.Name}}" class="hidden">
-                                                    {{.FullColumnList}}
-                                                </span>
+                                                <i class="fas fa-code text-xs"></i>
                                             </button>
-                                            {{if .HasMoreColumns}}
-                                            <button
-                                                onclick="toggleColumnSummary('{{.Name}}')"
-                                                class="text-blue-600 hover:text-blue-700 text-xs expand-btn"
-                                                id="expand-cols-{{.Name}}"
-                                            >
-                                                ...more
-                                            </button>
-                                            {{end}}
                                         </div>
-                                        <!-- Column details removed for performance - will be loaded via AJAX in future -->
+                                        <div id="column-detail-{{.Name}}" class="hidden bg-blue-50 rounded p-2 text-xs border-l-2 border-blue-200">
+                                            <div class="flex items-center justify-between">
+                                                <span class="font-medium text-blue-800" id="column-name-{{.Name}}"></span>
+                                                <button onclick="hideColumnDetail('{{.Name}}')" class="text-blue-600 hover:text-blue-800">
+                                                    <i class="fas fa-times"></i>
+                                                </button>
+                                            </div>
+                                            <div id="column-content-{{.Name}}" class="mt-1 text-gray-700">
+                                                Loading...
+                                            </div>
+                                        </div>
                                     </div>
                                     <a
                                         href="/users/{{$.database.owner}}/{{$.database.name}}/tables/{{.Name}}{{if $.database.commit}}?commit={{$.database.commit}}{{end}}"
@@ -363,7 +370,7 @@
                                         >
                                     </div>
                                     <div class="text-sm text-blue-700">
-                                        {{if .commits}}{{len .commits}}{{else}}0{{end}} commits
+                                        {{if .commit_count}}{{.commit_count}}{{else}}0{{end}} commits
                                     </div>
                                 </div>
                             </div>
@@ -448,7 +455,7 @@
                                             >Total Commits:</span
                                         >
                                         <span class="font-medium"
-                                            >{{len .commits}}</span
+                                            >{{if .commit_count}}{{.commit_count}}{{else}}0{{end}}</span
                                         >
                                     </div>
                                     {{if .database.last_commit}}
@@ -787,23 +794,32 @@
                 }
             }
 
-            // Toggle column summary expansion
-            function toggleColumnSummary(tableName) {
-                const shortSummary = document.getElementById(`column-summary-short-${tableName}`);
-                const fullSummary = document.getElementById(`column-summary-full-${tableName}`);
-                const expandBtn = document.getElementById(`expand-cols-${tableName}`);
+            // Load column details via AJAX
+            function loadColumnDetails(tableName, columnName) {
+                const detailDiv = document.getElementById(`column-detail-${tableName}`);
+                const nameSpan = document.getElementById(`column-name-${tableName}`);
+                const contentDiv = document.getElementById(`column-content-${tableName}`);
 
-                if (shortSummary.classList.contains("hidden")) {
-                    // Currently showing full, switch to short
-                    shortSummary.classList.remove("hidden");
-                    fullSummary.classList.add("hidden");
-                    expandBtn.textContent = "...more";
-                } else {
-                    // Currently showing short, switch to full
-                    shortSummary.classList.add("hidden");
-                    fullSummary.classList.remove("hidden");
-                    expandBtn.textContent = "less";
-                }
+                nameSpan.textContent = columnName;
+                contentDiv.innerHTML = 'Loading column details...';
+                detailDiv.classList.remove('hidden');
+
+                // TODO: Implement AJAX call to get column details
+                // For now, show placeholder
+                setTimeout(() => {
+                    contentDiv.innerHTML = `
+                        <div class="space-y-1">
+                            <div><strong>Type:</strong> <code class="bg-white px-1 rounded">Loading...</code></div>
+                            <div><strong>Sample values:</strong> <span class="text-gray-600">Loading top values...</span></div>
+                        </div>
+                    `;
+                }, 200);
+            }
+
+            // Hide column details
+            function hideColumnDetail(tableName) {
+                const detailDiv = document.getElementById(`column-detail-${tableName}`);
+                detailDiv.classList.add('hidden');
             }
         </script>
     </body>
