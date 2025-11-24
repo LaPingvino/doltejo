@@ -279,7 +279,11 @@ func (s *Service) GetTables(dbName string) ([]TableInfo, error) {
 		// Get schema info
 		if schema, err := s.getTableSchema(dbPath, tableName); err == nil {
 			tableInfo.Schema = schema
-			tableInfo.ColumnNames = s.extractColumns(schema)
+		}
+
+		// Get column names using DESCRIBE
+		if columns, err := s.getColumnNames(dbPath, tableName); err == nil {
+			tableInfo.ColumnNames = columns
 		}
 
 		tables = append(tables, tableInfo)
@@ -386,7 +390,8 @@ func (s *Service) GetTablesAtCommit(dbName string, commitHash string) ([]TableIn
 						columns = append(columns, record[0]) // First column is the column name
 					}
 				}
-				if len(columns) > 0 {
+				// Get column names for historical tables
+				if columns, err := s.getColumnNamesAtCommit(dbPath, tableName, commitHash); err == nil {
 					tableInfo.ColumnNames = columns
 				}
 			}
@@ -1458,46 +1463,57 @@ func (s *Service) getTableSchema(dbPath, tableName string) (string, error) {
 	return strings.TrimSpace(string(output)), nil
 }
 
-// extractColumns extracts column names from a CREATE TABLE schema
-func (s *Service) extractColumns(schema string) []string {
-	if schema == "" {
-		return nil
+// getColumnNames gets column names using DESCRIBE query
+func (s *Service) getColumnNames(dbPath, tableName string) ([]string, error) {
+	cmd := exec.Command("dolt", "sql", "-q", fmt.Sprintf("DESCRIBE `%s`", tableName), "-r", "csv")
+	cmd.Dir = dbPath
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		return nil, fmt.Errorf("failed to describe table: %s", output)
 	}
 
-	// Extract column definitions from CREATE TABLE statement
-	lines := strings.Split(schema, "\n")
+	reader := csv.NewReader(strings.NewReader(string(output)))
+	records, err := reader.ReadAll()
+	if err != nil {
+		return nil, fmt.Errorf("failed to parse describe output: %v", err)
+	}
+
 	var columns []string
-
-	inColumnSection := false
-	for _, line := range lines {
-		trimmed := strings.TrimSpace(line)
-
-		if strings.Contains(strings.ToUpper(trimmed), "CREATE TABLE") {
-			inColumnSection = true
+	for i, record := range records {
+		if i == 0 || len(record) < 1 { // Skip header
 			continue
 		}
-
-		if inColumnSection && trimmed == ")" {
-			break
-		}
-
-		if inColumnSection && trimmed != "(" && trimmed != "" && !strings.HasPrefix(trimmed, "--") {
-			// Extract column name (first word before space or comma)
-			parts := strings.Fields(trimmed)
-			if len(parts) > 0 {
-				colName := strings.TrimSuffix(strings.TrimPrefix(parts[0], "`"), "`")
-				colName = strings.TrimSuffix(colName, ",")
-				if colName != "" && !strings.HasPrefix(strings.ToUpper(colName), "PRIMARY") &&
-					!strings.HasPrefix(strings.ToUpper(colName), "UNIQUE") &&
-					!strings.HasPrefix(strings.ToUpper(colName), "INDEX") &&
-					!strings.HasPrefix(strings.ToUpper(colName), "KEY") {
-					columns = append(columns, colName)
-				}
-			}
-		}
+		columns = append(columns, record[0]) // First column is the column name
 	}
 
-	return columns
+	return columns, nil
+}
+
+// getColumnNamesAtCommit gets column names for a table at a specific commit
+func (s *Service) getColumnNamesAtCommit(dbPath, tableName, commitHash string) ([]string, error) {
+	query := fmt.Sprintf("DESCRIBE `%s` AS OF '%s'", tableName, commitHash)
+	cmd := exec.Command("dolt", "sql", "-q", query, "-r", "csv")
+	cmd.Dir = dbPath
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		return nil, fmt.Errorf("failed to describe table at commit: %s", output)
+	}
+
+	reader := csv.NewReader(strings.NewReader(string(output)))
+	records, err := reader.ReadAll()
+	if err != nil {
+		return nil, fmt.Errorf("failed to parse describe output: %v", err)
+	}
+
+	var columns []string
+	for i, record := range records {
+		if i == 0 || len(record) < 1 { // Skip header
+			continue
+		}
+		columns = append(columns, record[0]) // First column is the column name
+	}
+
+	return columns, nil
 }
 
 // getColumnDetails gets detailed information about table columns including types and sample data
